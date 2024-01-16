@@ -47,7 +47,7 @@ class FatalError(Exception):
     pass
 
 def fatalerror(msg):
-    # print the RPython traceback and abort with a fatal error
+    # print(the RPython traceback and abort with a fatal error)
     if not we_are_translated():
         raise FatalError(msg)
     from rpython.rtyper.lltypesystem import lltype

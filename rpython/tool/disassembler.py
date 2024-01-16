@@ -147,16 +147,16 @@ def disassemble(co, lasti=-1):
 
         #if i == lasti:
         #    xxx
-        #    print '-->',
+        #    print('-->', end=" ")
         #else:
         #    xxx
-        #    print '   ',
+        #    print('   ', end=" ")
         #if i in labels:
         #    xxx
-        #    print '>>',
+        #    print('>>', end=" ")
         #else:
         #    xxx
-        #    print '  ',
+        #    print('  ', end=" ")
         #xxx
         pos = i
         i = i + 1
