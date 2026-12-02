@@ -16,6 +16,9 @@ are deliberately out of scope.
 
 - Phase 0 completed in the sibling fork checkout
   `/home/oliver/Projects/PyPy/pypy`.
+- Phase 1 completed: the cumulative 3.13/3.14 delta, source locations, owners,
+  test plans and initial compatibility status are tracked in
+  [`314-inventory.md`](314-inventory.md).
 - Local `py3.14` branch created in the user's fork at inherited `py3.12` tip
   `6a564c27a3c44b06dc4df8739267975fc85c73dd`.
 - `origin` is `git@github.com:olliemath/pypy.git` and tracks
@@ -265,6 +268,13 @@ known test failure.
 
 **Exit gate:** no 3.14 workstream exists without a tracked CPython reference,
 owner, test plan, and expected source locations.
+
+**Status:** complete. `314-inventory.md` records the pinned 3.12.15 to 3.14.10
+source delta and maps every parser/compiler, runtime, stdlib, C-API,
+test-integration, tooling and platform workstream to an owner role, CPython
+reference, permanent-test plan and expected PyPy location. CPython-specific
+implementation details are explicitly classified rather than becoming
+accidental PyPy requirements.
 
 ### 2. Bootstrap language version and compiler surfaces
 
