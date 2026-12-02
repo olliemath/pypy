@@ -578,6 +578,15 @@ class PyFrame(W_Root):
         self.fast2locals()
         return self.debugdata.w_locals
 
+    def getlocalssnapshot(self):
+        """
+        Get the mapping returned by locals() or used by an implicit exec/eval.
+        """
+        w_locals = self.getdictscope()
+        if self.pycode.co_flags & consts.CO_OPTIMIZED:
+            return self.space.call_method(w_locals, 'copy')
+        return w_locals
+
     def setdictscope(self, w_locals, skip_free_vars=False):
         """
         Initialize the locals from a dictionary.
@@ -597,6 +606,10 @@ class PyFrame(W_Root):
         varnames = self.getcode().getvarnames()
         for i in range(min(len(varnames), self.getcode().co_nlocals)):
             name = varnames[i]
+            # Compiler-generated locals such as a comprehension's ".0"
+            # iterator slot are not part of the Python-visible locals.
+            if name.startswith('.'):
+                continue
             w_value = self.locals_cells_stack_w[i]
             if w_value is not None:
                 self.space.setitem_str(w_locals, name, w_value)

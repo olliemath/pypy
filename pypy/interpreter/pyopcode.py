@@ -2145,7 +2145,7 @@ def ensure_ns(space, w_globals, w_locals, funcname, caller=None):
         else:
             w_globals = caller.get_w_globals()
             if space.is_none(w_locals):
-                w_locals = caller.getdictscope()
+                w_locals = caller.getlocalssnapshot()
     elif space.is_none(w_locals):
         w_locals = w_globals
 

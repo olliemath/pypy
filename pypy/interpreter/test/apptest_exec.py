@@ -40,6 +40,26 @@ def test_implicit():
     exec("a = 3")
     assert a == 4
 
+def test_implicit_snapshot():
+    def f():
+        x = 1
+        exec("x = 2; y = 3")
+        return x, locals()
+
+    value, snapshot = f()
+    assert value == 1
+    assert snapshot == {'x': 1}
+
+def test_implicit_eval_snapshot():
+    def f():
+        x = 1
+        result = eval("(x := 2, locals())")
+        return x, result
+
+    value, result = f()
+    assert value == 1
+    assert result == (2, {'x': 2})
+
 def test_tuplelocals():
     g = {}
     l = {}
@@ -74,12 +94,13 @@ def test_specialcase_free_load():
         f()
 
 def test_specialcase_free_load2():
+    namespace = {}
     exec("""if 1:
         def f(a):
             exec('a=3')
             return a
-        x = f(4)\n""")
-    assert eval("x") == 4
+        x = f(4)\n""", namespace)
+    assert namespace["x"] == 4
 
 def test_nested_names_are_not_confused():
     def get_nested_class():

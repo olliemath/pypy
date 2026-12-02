@@ -185,6 +185,48 @@ class AppTestBuiltinApp:
         assert f() == {}
         assert g() == {'a': 0, 'b': 0, 'c': 0}
 
+    def test_locals_snapshot(self):
+        def f():
+            x = 1
+            first = locals()
+            x = 2
+            second = locals()
+            return first, second, first is second
+
+        first, second, same = f()
+        assert not same
+        assert first == {'x': 1}
+        assert second['x'] == 2
+        assert second['first'] is first
+
+    def test_locals_snapshot_mutation(self):
+        def f():
+            x = 1
+            snapshot = locals()
+            snapshot['x'] = 2
+            snapshot['y'] = 3
+            return x, locals(), 'y' in locals()
+
+        value, current, contains_y = f()
+        assert value == 1
+        assert current['x'] == 1
+        assert not contains_y
+
+    def test_comprehension_locals_snapshot(self):
+        values = [locals() for item in (1, 2)]
+        assert values == [{'item': 1}, {'item': 2}]
+
+    def test_unoptimized_locals_mapping(self):
+        namespace = {}
+        exec("first = locals(); second = locals(); same = first is second",
+             namespace)
+        assert namespace['same']
+
+        class C(object):
+            snapshot = locals()
+            snapshot['new_name'] = 42
+        assert C.new_name == 42
+
     def test_locals_deleted_local(self):
         def f():
             a = 3

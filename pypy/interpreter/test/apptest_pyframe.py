@@ -8,7 +8,7 @@ def tempfile(tmpdir):
 def test_f_locals():
     import sys
     f = sys._getframe()
-    assert f.f_locals is locals()
+    assert f.f_locals is not locals()
 
 def test_f_globals():
     import sys
