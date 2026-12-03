@@ -90,6 +90,28 @@ def test_guido_as_bdfl():
     raises(SyntaxError, compile, code.format('<>'),
            '<FLUFL test>', 'exec')
 
+def test_relative_future_imports_are_ordinary_imports():
+    import __future__
+
+    for prefix in ('.', '...'):
+        source = 'from %s__future__ import not_a_feature' % prefix
+        code = compile(source, '<relative future>', 'exec')
+        assert not (code.co_flags & __future__.annotations.compiler_flag)
+
+        source = 'from %s__future__ import annotations' % prefix
+        code = compile(source, '<relative future>', 'exec')
+        assert not (code.co_flags & __future__.annotations.compiler_flag)
+
+    with raises(ImportError):
+        exec('from .__future__ import annotations')
+
+    with raises(SyntaxError) as excinfo:
+        compile(
+            'from .__future__ import annotations\n'
+            'from __future__ import annotations',
+            '<relative future>', 'exec')
+    assert 'beginning' in str(excinfo.value)
+
 def test_surrogate():
     s = '\udcff'
     raises(UnicodeEncodeError, compile, s, 'foo', 'exec')
