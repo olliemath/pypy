@@ -64,11 +64,11 @@ class AppTestAST:
         def com(node):
             return compile(node, "<test>", "exec")
         mod = ast.Module()
-        raises(AttributeError, getattr, mod, "body")
+        assert mod.body == []
+        assert mod.type_ignores == []
         com(mod)
         expr = ast.Name()
         expr.id = "hi"
-        expr.ctx = ast.Load()
         expr.lineno = 4
         exc = raises(TypeError, com, ast.Module([ast.Expr(expr)], [])).value
         assert (str(exc) == "required field \"lineno\" missing from stmt" or # cpython
@@ -223,6 +223,178 @@ class AppTestAST:
         msg = str(exc)
         assert msg == "Module constructor takes at most 2 positional argument"
         ast.Module(nothing=23)
+
+    def test_constructor_defaults(self):
+        ast = self.ast
+
+        args = ast.arguments()
+        assert args.posonlyargs == []
+        assert args.args == []
+        assert args.vararg is None
+        assert args.kwonlyargs == []
+        assert args.kw_defaults == []
+        assert args.kwarg is None
+        assert args.defaults == []
+
+        name = ast.Name("x")
+        assert name.id == "x"
+        assert isinstance(name.ctx, ast.Load)
+        assert name.ctx is ast.Name("y").ctx
+
+        function = ast.FunctionDef(name="f", args=args)
+        assert function.body == []
+        assert function.decorator_list == []
+        assert function.returns is None
+        assert function.type_comment is None
+        assert function.type_params == []
+
+        first = ast.Module()
+        second = ast.Module()
+        assert first.body == []
+        assert first.body is not second.body
+        assert first.type_ignores is not second.type_ignores
+
+        assert ast.Name._field_types["id"] is str
+        assert ast.arguments._field_types["args"].__origin__ is list
+        assert ast.arguments._field_types["vararg"].__args__[0] is ast.arg
+        assert ast.FunctionDef.__annotations__ is ast.FunctionDef._field_types
+        assert ast.Load._field_types == {}
+        assert not hasattr(ast.AST, "_field_types")
+        assert not hasattr(ast.expr, "_field_types")
+
+        import ast as ast_module
+        assert ast_module.dump(function) == (
+            "FunctionDef(name='f', args=arguments())")
+        assert ast_module.dump(function, annotate_fields=False) == (
+            "FunctionDef('f', arguments())")
+        assert ast_module.dump(function, show_empty=True) == (
+            "FunctionDef(name='f', "
+            "args=arguments(posonlyargs=[], args=[], kwonlyargs=[], "
+            "kw_defaults=[], defaults=[]), "
+            "body=[], decorator_list=[], type_params=[])")
+
+    def test_constructor_deprecation_warnings(self):
+        import warnings
+        ast = self.ast
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            node = ast.FunctionDef(args=ast.arguments())
+        assert len(caught) == 1
+        assert issubclass(caught[0].category, DeprecationWarning)
+        assert str(caught[0].message) == (
+            "FunctionDef.__init__ missing 1 required positional argument: "
+            "'name'. This will become an error in Python 3.15.")
+        assert not hasattr(node, "name")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            node = ast.Name("x", extra=1)
+        assert len(caught) == 1
+        assert str(caught[0].message) == (
+            "Name.__init__ got an unexpected keyword argument 'extra'. "
+            "Support for arbitrary keyword arguments is deprecated and will "
+            "be removed in Python 3.15.")
+        assert node.extra == 1
+        assert isinstance(node.ctx, ast.Load)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            raises(DeprecationWarning, ast.Constant)
+
+    def test_custom_constructor_field_types(self):
+        import warnings
+        ast = self.ast
+
+        class Legacy(ast.AST):
+            _fields = ("a",)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            legacy = Legacy()
+        assert caught == []
+        assert not hasattr(legacy, "a")
+
+        class Optional(ast.AST):
+            _fields = ("a",)
+            _field_types = {"a": int | None}
+            a = None
+
+        optional = Optional()
+        assert optional.a is None
+        assert Optional(a=1).a == 1
+
+        class Required(ast.AST):
+            _fields = ("a",)
+            _field_types = {"a": int}
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            required = Required()
+        assert len(caught) == 1
+        assert str(caught[0].message) == (
+            "Required.__init__ missing 1 required positional argument: 'a'. "
+            "This will become an error in Python 3.15.")
+        assert not hasattr(required, "a")
+        assert Required(a=1).a == 1
+
+        class Incomplete(ast.AST):
+            _fields = ("a", "b")
+            _field_types = {"a": int | None}
+            a = None
+            b = None
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            incomplete = Incomplete()
+        assert len(caught) == 1
+        assert "Field 'b' is missing from Incomplete._field_types" in str(
+            caught[0].message)
+        assert incomplete.a is None
+        assert incomplete.b is None
+
+        class Complete(ast.AST):
+            _fields = ("a", "b")
+            _field_types = {"a": int | None, "b": list[str]}
+            a = None
+
+        complete = Complete()
+        assert complete.a is None
+        assert complete.b == []
+        assert complete.b is not Complete().b
+
+        class MalformedFields(ast.AST):
+            _fields = (b"\xff" * 64,)
+            _field_types = {"a": int}
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            MalformedFields()
+        assert len(caught) == 1
+        assert "is missing from MalformedFields._field_types" in str(
+            caught[0].message)
+
+    def test_custom_attributes_are_not_warnings(self):
+        import warnings
+        ast = self.ast
+
+        class WithAttributes(ast.AST):
+            _attributes = ("a", "b")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            node = WithAttributes(a=1, b=2)
+        assert caught == []
+        assert node.a == 1
+        assert node.b == 2
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            node = WithAttributes(c=3)
+        assert len(caught) == 1
+        assert "got an unexpected keyword argument 'c'" in str(
+            caught[0].message)
+        assert node.c == 3
 
     def test_future(self):
         mod = self.get_ast("from __future__ import with_statement")
@@ -581,12 +753,12 @@ def f():
         import _ast as ast
 
         zero = ast.Module()
-        assert not hasattr(zero, "body")
-        assert not hasattr(zero, "type_ignores")
+        assert zero.body == []
+        assert zero.type_ignores == []
 
         one = ast.Module(1)
         assert one.body == 1
-        assert not hasattr(one, "type_ignores")
+        assert one.type_ignores == []
 
         full = ast.Module(1, 2)
         assert full.body == 1

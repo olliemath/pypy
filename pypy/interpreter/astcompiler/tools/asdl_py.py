@@ -66,6 +66,10 @@ def asdl_of(name, obj):
 
 class ASTNodeVisitor(ASDLVisitor):
 
+    def field_types(self, fields):
+        return [(str(field.name), str(field.type), field.seq, field.opt)
+                for field in fields]
+
     def visitType(self, tp):
         self.visit(tp.value, tp.name)
 
@@ -89,7 +93,8 @@ class ASTNodeVisitor(ASDLVisitor):
                 self.emit("def to_object(self, space):", 1)
                 self.emit("return space.call_function(get(space).w_%s)" % (cons.name,), 2)
                 doc = asdl_of(cons.name, cons)
-                self.emit("State.ast_type('%s', '%s', None, doc=%r)" % (cons.name, base, doc))
+                self.emit("State.ast_type('%s', '%s', None, field_types=[], doc=%r)"
+                          % (cons.name, base, doc))
                 self.emit("")
             for i, cons in enumerate(sum.types):
                 self.emit("%s = %i" % (cons.name, i + 1))
@@ -145,9 +150,9 @@ class ASTNodeVisitor(ASDLVisitor):
             attr_names = ''
         doc = asdl_of(name, product)
         defaults = [x.name for x in product.fields + product.attributes if x.opt]
-        self.emit("State.ast_type(%r, 'AST', %s%s, default_none_fields=%r, doc=%r)" %
+        self.emit("State.ast_type(%r, 'AST', %s%s, default_none_fields=%r, field_types=%r, doc=%r)" %
                   (name, [f.name for f in product.fields], attr_names,
-                   defaults, doc))
+                   defaults, self.field_types(product.fields), doc))
         self.emit("")
 
     def get_value_converter(self, field, value):
@@ -362,9 +367,9 @@ class ASTNodeVisitor(ASDLVisitor):
         self.make_converters(cons.fields, cons.name, extra_attributes)
         doc = asdl_of(cons.name, cons)
         defaults = [x.name for x in cons.fields if x.opt]
-        self.emit("State.ast_type(%r, '%s', %s, default_none_fields=%r, doc=%r)" %
+        self.emit("State.ast_type(%r, '%s', %s, default_none_fields=%r, field_types=%r, doc=%r)" %
                   (cons.name, base, [f.name for f in cons.fields],
-                   defaults, doc))
+                   defaults, self.field_types(cons.fields), doc))
         self.emit("")
 
     def visitField(self, field):
@@ -609,31 +614,85 @@ def W_AST_new(space, w_type, __args__):
 
 def W_AST_init(space, w_self, __args__):
     args_w, kwargs_w = __args__.unpack()
-    fields_w = space.fixedview(space.getattr(space.type(w_self),
-                               space.newtext("_fields")))
+    w_self_type = space.type(w_self)
+    fields_w = space.fixedview(space.getattr(w_self_type,
+                                             space.newtext("_fields")))
     num_fields = len(fields_w) if fields_w else 0
     if args_w and len(args_w) > num_fields:
         suffix = 's' if num_fields == 1 else ''
         raise oefmt(space.w_TypeError,
             "%T constructor takes at most %d positional argument%s", w_self,
             num_fields, suffix)
-    if args_w:
-        for i in range(min(len(fields_w), len(args_w))):
-            w_field = fields_w[i]
-            w_arg = args_w[i]
-            space.setattr(w_self, w_field, w_arg)
-    # XXX bit wrong complexity but should be fine
+
+    remaining_fields = [True] * num_fields
+    for i, w_arg in enumerate(args_w):
+        w_field = fields_w[i]
+        space.setattr(w_self, w_field, w_arg)
+        remaining_fields[i] = False
+
+    attributes_w = None
     for field, w_value in kwargs_w.iteritems():
-        found = len(args_w)
-        for i, w_field in enumerate(fields_w):
-            if space.text_w(w_field) == field:
+        found = -1
+        w_field_arg = space.newtext(field)
+        for i in range(num_fields):
+            if space.eq_w(fields_w[i], w_field_arg):
                 found = i
                 break
-        if found < len(args_w):
+        if found >= 0 and found < len(args_w):
             raise oefmt(space.w_TypeError,
                 "%T got multiple values for argument '%8'",
                 w_self, field)
-        space.setattr(w_self, space.newtext(field), w_value)
+        if found >= 0:
+            remaining_fields[found] = False
+        else:
+            if attributes_w is None:
+                attributes_w = space.fixedview(
+                    space.getattr(w_self_type, space.newtext("_attributes")))
+            for w_attribute in attributes_w:
+                if space.eq_w(w_attribute, w_field_arg):
+                    break
+            else:
+                type_name = w_self_type.name
+                argument_name = space.text_w(space.repr(w_field_arg))
+                space.warn(space.newtext(
+                    "%s.__init__ got an unexpected keyword argument %s. "
+                    "Support for arbitrary keyword arguments is deprecated "
+                    "and will be removed in Python 3.15." %
+                    (type_name, argument_name)),
+                    space.w_DeprecationWarning)
+        space.setattr(w_self, w_field_arg, w_value)
+
+    if not any(remaining_fields):
+        return
+    w_field_types = space.findattr(w_self_type,
+                                   space.newtext("_field_types"))
+    if w_field_types is None:
+        return
+
+    state = get(space)
+    for i in range(num_fields):
+        if not remaining_fields[i]:
+            continue
+        w_field = fields_w[i]
+        w_field_type = space.finditem(w_field_types, w_field)
+        if w_field_type is None:
+            space.warn(space.newtext(
+                "Field %s is missing from %s._field_types. "
+                "This will become an error in Python 3.15." %
+                (space.text_w(space.repr(w_field)), w_self_type.name)),
+                space.w_DeprecationWarning)
+        elif space.isinstance_w(w_field_type, state.w_union_type):
+            pass
+        elif space.isinstance_w(w_field_type, state.w_generic_alias_type):
+            space.setattr(w_self, w_field, space.newlist([]))
+        elif space.is_w(w_field_type, state.w_expr_context):
+            space.setattr(w_self, w_field, state.w_load_singleton)
+        else:
+            space.warn(space.newtext(
+                "%s.__init__ missing 1 required positional argument: %s. "
+                "This will become an error in Python 3.15." %
+                (w_self_type.name, space.text_w(space.repr(w_field)))),
+                space.w_DeprecationWarning)
 
 
 W_AST.typedef = typedef.TypeDef("_ast.AST",
@@ -651,15 +710,32 @@ class State:
     AST_TYPES = []
 
     @classmethod
-    def ast_type(cls, name, base, fields, attributes=None, default_none_fields=None, doc=None):
-        cls.AST_TYPES.append((name, base, fields, attributes, default_none_fields, doc))
+    def ast_type(cls, name, base, fields, attributes=None,
+                 default_none_fields=None, field_types=None, doc=None):
+        cls.AST_TYPES.append((name, base, fields, attributes,
+                              default_none_fields, field_types, doc))
 
     def __init__(self, space):
         self.w_AST = space.gettypeobject(W_AST.typedef)
         for info in self.AST_TYPES:
             self.make_new_type(space, *info)
+        for info in self.AST_TYPES:
+            name = info[0]
+            field_types = info[5]
+            if field_types is not None:
+                self.make_field_types(space, name, field_types)
+        w_function_fields = space.getattr(
+            self.w_FunctionDef, space.newtext("_field_types"))
+        w_returns_type = space.getitem(
+            w_function_fields, space.newtext("returns"))
+        self.w_union_type = space.type(w_returns_type)
+        w_body_type = space.getitem(
+            w_function_fields, space.newtext("body"))
+        self.w_generic_alias_type = space.type(w_body_type)
+        self.w_load_singleton = space.call_function(self.w_Load)
 
-    def make_new_type(self, space, name, base, fields, attributes, default_none_fields, doc):
+    def make_new_type(self, space, name, base, fields, attributes,
+                      default_none_fields, field_types, doc):
         w_base = getattr(self, 'w_%s' % base)
         w_dict = space.newdict()
         space.setitem_str(w_dict, '__module__', space.newtext('ast'))
@@ -681,6 +757,28 @@ class State:
         setattr(self, 'w_%s' % name, w_type)
         if doc is not None:
             space.setattr(w_type, space.newtext("__doc__"), space.newtext(doc))
+
+    def make_field_types(self, space, name, field_types):
+        w_mapping = space.newdict()
+        for field_name, type_name, is_sequence, is_optional in field_types:
+            if type_name in ("identifier", "string"):
+                w_type = space.w_unicode
+            elif type_name == "int":
+                w_type = space.w_int
+            elif type_name == "bool":
+                w_type = space.w_bool
+            elif type_name == "constant":
+                w_type = space.w_object
+            else:
+                w_type = getattr(self, 'w_%s' % type_name)
+            if is_sequence:
+                w_type = space.getitem(space.w_list, w_type)
+            elif is_optional:
+                w_type = space.or_(w_type, space.w_None)
+            space.setitem_str(w_mapping, field_name, w_type)
+        w_ast_type = getattr(self, 'w_%s' % name)
+        space.setattr(w_ast_type, space.newtext("_field_types"), w_mapping)
+        space.setattr(w_ast_type, space.newtext("__annotations__"), w_mapping)
 
 def get(space):
     return space.fromcache(State)

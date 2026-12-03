@@ -103,31 +103,85 @@ def W_AST_new(space, w_type, __args__):
 
 def W_AST_init(space, w_self, __args__):
     args_w, kwargs_w = __args__.unpack()
-    fields_w = space.fixedview(space.getattr(space.type(w_self),
-                               space.newtext("_fields")))
+    w_self_type = space.type(w_self)
+    fields_w = space.fixedview(space.getattr(w_self_type,
+                                             space.newtext("_fields")))
     num_fields = len(fields_w) if fields_w else 0
     if args_w and len(args_w) > num_fields:
         suffix = 's' if num_fields == 1 else ''
         raise oefmt(space.w_TypeError,
             "%T constructor takes at most %d positional argument%s", w_self,
             num_fields, suffix)
-    if args_w:
-        for i in range(min(len(fields_w), len(args_w))):
-            w_field = fields_w[i]
-            w_arg = args_w[i]
-            space.setattr(w_self, w_field, w_arg)
-    # XXX bit wrong complexity but should be fine
+
+    remaining_fields = [True] * num_fields
+    for i, w_arg in enumerate(args_w):
+        w_field = fields_w[i]
+        space.setattr(w_self, w_field, w_arg)
+        remaining_fields[i] = False
+
+    attributes_w = None
     for field, w_value in kwargs_w.iteritems():
-        found = len(args_w)
-        for i, w_field in enumerate(fields_w):
-            if space.text_w(w_field) == field:
+        found = -1
+        w_field_arg = space.newtext(field)
+        for i in range(num_fields):
+            if space.eq_w(fields_w[i], w_field_arg):
                 found = i
                 break
-        if found < len(args_w):
+        if found >= 0 and found < len(args_w):
             raise oefmt(space.w_TypeError,
                 "%T got multiple values for argument '%8'",
                 w_self, field)
-        space.setattr(w_self, space.newtext(field), w_value)
+        if found >= 0:
+            remaining_fields[found] = False
+        else:
+            if attributes_w is None:
+                attributes_w = space.fixedview(
+                    space.getattr(w_self_type, space.newtext("_attributes")))
+            for w_attribute in attributes_w:
+                if space.eq_w(w_attribute, w_field_arg):
+                    break
+            else:
+                type_name = w_self_type.name
+                argument_name = space.text_w(space.repr(w_field_arg))
+                space.warn(space.newtext(
+                    "%s.__init__ got an unexpected keyword argument %s. "
+                    "Support for arbitrary keyword arguments is deprecated "
+                    "and will be removed in Python 3.15." %
+                    (type_name, argument_name)),
+                    space.w_DeprecationWarning)
+        space.setattr(w_self, w_field_arg, w_value)
+
+    if not any(remaining_fields):
+        return
+    w_field_types = space.findattr(w_self_type,
+                                   space.newtext("_field_types"))
+    if w_field_types is None:
+        return
+
+    state = get(space)
+    for i in range(num_fields):
+        if not remaining_fields[i]:
+            continue
+        w_field = fields_w[i]
+        w_field_type = space.finditem(w_field_types, w_field)
+        if w_field_type is None:
+            space.warn(space.newtext(
+                "Field %s is missing from %s._field_types. "
+                "This will become an error in Python 3.15." %
+                (space.text_w(space.repr(w_field)), w_self_type.name)),
+                space.w_DeprecationWarning)
+        elif space.isinstance_w(w_field_type, state.w_union_type):
+            pass
+        elif space.isinstance_w(w_field_type, state.w_generic_alias_type):
+            space.setattr(w_self, w_field, space.newlist([]))
+        elif space.is_w(w_field_type, state.w_expr_context):
+            space.setattr(w_self, w_field, state.w_load_singleton)
+        else:
+            space.warn(space.newtext(
+                "%s.__init__ missing 1 required positional argument: %s. "
+                "This will become an error in Python 3.15." %
+                (w_self_type.name, space.text_w(space.repr(w_field)))),
+                space.w_DeprecationWarning)
 
 
 W_AST.typedef = typedef.TypeDef("_ast.AST",
@@ -145,15 +199,32 @@ class State:
     AST_TYPES = []
 
     @classmethod
-    def ast_type(cls, name, base, fields, attributes=None, default_none_fields=None, doc=None):
-        cls.AST_TYPES.append((name, base, fields, attributes, default_none_fields, doc))
+    def ast_type(cls, name, base, fields, attributes=None,
+                 default_none_fields=None, field_types=None, doc=None):
+        cls.AST_TYPES.append((name, base, fields, attributes,
+                              default_none_fields, field_types, doc))
 
     def __init__(self, space):
         self.w_AST = space.gettypeobject(W_AST.typedef)
         for info in self.AST_TYPES:
             self.make_new_type(space, *info)
+        for info in self.AST_TYPES:
+            name = info[0]
+            field_types = info[5]
+            if field_types is not None:
+                self.make_field_types(space, name, field_types)
+        w_function_fields = space.getattr(
+            self.w_FunctionDef, space.newtext("_field_types"))
+        w_returns_type = space.getitem(
+            w_function_fields, space.newtext("returns"))
+        self.w_union_type = space.type(w_returns_type)
+        w_body_type = space.getitem(
+            w_function_fields, space.newtext("body"))
+        self.w_generic_alias_type = space.type(w_body_type)
+        self.w_load_singleton = space.call_function(self.w_Load)
 
-    def make_new_type(self, space, name, base, fields, attributes, default_none_fields, doc):
+    def make_new_type(self, space, name, base, fields, attributes,
+                      default_none_fields, field_types, doc):
         w_base = getattr(self, 'w_%s' % base)
         w_dict = space.newdict()
         space.setitem_str(w_dict, '__module__', space.newtext('ast'))
@@ -175,6 +246,28 @@ class State:
         setattr(self, 'w_%s' % name, w_type)
         if doc is not None:
             space.setattr(w_type, space.newtext("__doc__"), space.newtext(doc))
+
+    def make_field_types(self, space, name, field_types):
+        w_mapping = space.newdict()
+        for field_name, type_name, is_sequence, is_optional in field_types:
+            if type_name in ("identifier", "string"):
+                w_type = space.w_unicode
+            elif type_name == "int":
+                w_type = space.w_int
+            elif type_name == "bool":
+                w_type = space.w_bool
+            elif type_name == "constant":
+                w_type = space.w_object
+            else:
+                w_type = getattr(self, 'w_%s' % type_name)
+            if is_sequence:
+                w_type = space.getitem(space.w_list, w_type)
+            elif is_optional:
+                w_type = space.or_(w_type, space.w_None)
+            space.setitem_str(w_mapping, field_name, w_type)
+        w_ast_type = getattr(self, 'w_%s' % name)
+        space.setattr(w_ast_type, space.newtext("_field_types"), w_mapping)
+        space.setattr(w_ast_type, space.newtext("__annotations__"), w_mapping)
 
 def get(space):
     return space.fromcache(State)
@@ -244,7 +337,7 @@ class Module(mod):
         _type_ignores = [type_ignore.from_object(space, w_item) for w_item in type_ignores_w]
         return Module(_body, _type_ignores)
 
-State.ast_type('Module', 'mod', ['body', 'type_ignores'], default_none_fields=[], doc='Module(stmt* body, type_ignore* type_ignores)')
+State.ast_type('Module', 'mod', ['body', 'type_ignores'], default_none_fields=[], field_types=[('body', 'stmt', True, False), ('type_ignores', 'type_ignore', True, False)], doc='Module(stmt* body, type_ignore* type_ignores)')
 
 
 class Interactive(mod):
@@ -280,7 +373,7 @@ class Interactive(mod):
         _body = [stmt.from_object(space, w_item) for w_item in body_w]
         return Interactive(_body)
 
-State.ast_type('Interactive', 'mod', ['body'], default_none_fields=[], doc='Interactive(stmt* body)')
+State.ast_type('Interactive', 'mod', ['body'], default_none_fields=[], field_types=[('body', 'stmt', True, False)], doc='Interactive(stmt* body)')
 
 
 class Expression(mod):
@@ -310,7 +403,7 @@ class Expression(mod):
             raise_required_value(space, w_node, 'body')
         return Expression(_body)
 
-State.ast_type('Expression', 'mod', ['body'], default_none_fields=[], doc='Expression(expr body)')
+State.ast_type('Expression', 'mod', ['body'], default_none_fields=[], field_types=[('body', 'expr', False, False)], doc='Expression(expr body)')
 
 
 class FunctionType(mod):
@@ -355,7 +448,7 @@ class FunctionType(mod):
             raise_required_value(space, w_node, 'returns')
         return FunctionType(_argtypes, _returns)
 
-State.ast_type('FunctionType', 'mod', ['argtypes', 'returns'], default_none_fields=[], doc='FunctionType(expr* argtypes, expr returns)')
+State.ast_type('FunctionType', 'mod', ['argtypes', 'returns'], default_none_fields=[], field_types=[('argtypes', 'expr', True, False), ('returns', 'expr', False, False)], doc='FunctionType(expr* argtypes, expr returns)')
 
 
 class stmt(AST):
@@ -552,7 +645,7 @@ class FunctionDef(stmt):
         _type_params = [type_param.from_object(space, w_item) for w_item in type_params_w]
         return FunctionDef(_name, _args, _body, _decorator_list, _returns, _type_comment, _type_params, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('FunctionDef', 'stmt', ['name', 'args', 'body', 'decorator_list', 'returns', 'type_comment', 'type_params'], default_none_fields=['returns', 'type_comment'], doc='FunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr? returns, string? type_comment, type_param* type_params)')
+State.ast_type('FunctionDef', 'stmt', ['name', 'args', 'body', 'decorator_list', 'returns', 'type_comment', 'type_params'], default_none_fields=['returns', 'type_comment'], field_types=[('name', 'identifier', False, False), ('args', 'arguments', False, False), ('body', 'stmt', True, False), ('decorator_list', 'expr', True, False), ('returns', 'expr', False, True), ('type_comment', 'string', False, True), ('type_params', 'type_param', True, False)], doc='FunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr? returns, string? type_comment, type_param* type_params)')
 
 
 class AsyncFunctionDef(stmt):
@@ -677,7 +770,7 @@ class AsyncFunctionDef(stmt):
         _type_params = [type_param.from_object(space, w_item) for w_item in type_params_w]
         return AsyncFunctionDef(_name, _args, _body, _decorator_list, _returns, _type_comment, _type_params, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('AsyncFunctionDef', 'stmt', ['name', 'args', 'body', 'decorator_list', 'returns', 'type_comment', 'type_params'], default_none_fields=['returns', 'type_comment'], doc='AsyncFunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr? returns, string? type_comment, type_param* type_params)')
+State.ast_type('AsyncFunctionDef', 'stmt', ['name', 'args', 'body', 'decorator_list', 'returns', 'type_comment', 'type_params'], default_none_fields=['returns', 'type_comment'], field_types=[('name', 'identifier', False, False), ('args', 'arguments', False, False), ('body', 'stmt', True, False), ('decorator_list', 'expr', True, False), ('returns', 'expr', False, True), ('type_comment', 'string', False, True), ('type_params', 'type_param', True, False)], doc='AsyncFunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr? returns, string? type_comment, type_param* type_params)')
 
 
 class ClassDef(stmt):
@@ -808,7 +901,7 @@ class ClassDef(stmt):
         _type_params = [type_param.from_object(space, w_item) for w_item in type_params_w]
         return ClassDef(_name, _bases, _keywords, _body, _decorator_list, _type_params, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ClassDef', 'stmt', ['name', 'bases', 'keywords', 'body', 'decorator_list', 'type_params'], default_none_fields=[], doc='ClassDef(identifier name, expr* bases, keyword* keywords, stmt* body, expr* decorator_list, type_param* type_params)')
+State.ast_type('ClassDef', 'stmt', ['name', 'bases', 'keywords', 'body', 'decorator_list', 'type_params'], default_none_fields=[], field_types=[('name', 'identifier', False, False), ('bases', 'expr', True, False), ('keywords', 'keyword', True, False), ('body', 'stmt', True, False), ('decorator_list', 'expr', True, False), ('type_params', 'type_param', True, False)], doc='ClassDef(identifier name, expr* bases, keyword* keywords, stmt* body, expr* decorator_list, type_param* type_params)')
 
 
 class Return(stmt):
@@ -864,7 +957,7 @@ class Return(stmt):
         _value = expr.from_object(space, w_value)
         return Return(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Return', 'stmt', ['value'], default_none_fields=['value'], doc='Return(expr? value)')
+State.ast_type('Return', 'stmt', ['value'], default_none_fields=['value'], field_types=[('value', 'expr', False, True)], doc='Return(expr? value)')
 
 
 class Delete(stmt):
@@ -927,7 +1020,7 @@ class Delete(stmt):
         _targets = [expr.from_object(space, w_item) for w_item in targets_w]
         return Delete(_targets, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Delete', 'stmt', ['targets'], default_none_fields=[], doc='Delete(expr* targets)')
+State.ast_type('Delete', 'stmt', ['targets'], default_none_fields=[], field_types=[('targets', 'expr', True, False)], doc='Delete(expr* targets)')
 
 
 class Assign(stmt):
@@ -1006,7 +1099,7 @@ class Assign(stmt):
         _type_comment = check_string(space, w_type_comment, 1)
         return Assign(_targets, _value, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Assign', 'stmt', ['targets', 'value', 'type_comment'], default_none_fields=['type_comment'], doc='Assign(expr* targets, expr value, string? type_comment)')
+State.ast_type('Assign', 'stmt', ['targets', 'value', 'type_comment'], default_none_fields=['type_comment'], field_types=[('targets', 'expr', True, False), ('value', 'expr', False, False), ('type_comment', 'string', False, True)], doc='Assign(expr* targets, expr value, string? type_comment)')
 
 
 class TypeAlias(stmt):
@@ -1087,7 +1180,7 @@ class TypeAlias(stmt):
             raise_required_value(space, w_node, 'value')
         return TypeAlias(_name, _type_params, _value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TypeAlias', 'stmt', ['name', 'type_params', 'value'], default_none_fields=[], doc='TypeAlias(expr name, type_param* type_params, expr value)')
+State.ast_type('TypeAlias', 'stmt', ['name', 'type_params', 'value'], default_none_fields=[], field_types=[('name', 'expr', False, False), ('type_params', 'type_param', True, False), ('value', 'expr', False, False)], doc='TypeAlias(expr name, type_param* type_params, expr value)')
 
 
 class AugAssign(stmt):
@@ -1161,7 +1254,7 @@ class AugAssign(stmt):
             raise_required_value(space, w_node, 'value')
         return AugAssign(_target, _op, _value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('AugAssign', 'stmt', ['target', 'op', 'value'], default_none_fields=[], doc='AugAssign(expr target, operator op, expr value)')
+State.ast_type('AugAssign', 'stmt', ['target', 'op', 'value'], default_none_fields=[], field_types=[('target', 'expr', False, False), ('op', 'operator', False, False), ('value', 'expr', False, False)], doc='AugAssign(expr target, operator op, expr value)')
 
 
 class AnnAssign(stmt):
@@ -1241,7 +1334,7 @@ class AnnAssign(stmt):
         _simple = obj_to_int(space, w_simple, False)
         return AnnAssign(_target, _annotation, _value, _simple, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('AnnAssign', 'stmt', ['target', 'annotation', 'value', 'simple'], default_none_fields=['value'], doc='AnnAssign(expr target, expr annotation, expr? value, int simple)')
+State.ast_type('AnnAssign', 'stmt', ['target', 'annotation', 'value', 'simple'], default_none_fields=['value'], field_types=[('target', 'expr', False, False), ('annotation', 'expr', False, False), ('value', 'expr', False, True), ('simple', 'int', False, False)], doc='AnnAssign(expr target, expr annotation, expr? value, int simple)')
 
 
 class For(stmt):
@@ -1344,7 +1437,7 @@ class For(stmt):
         _type_comment = check_string(space, w_type_comment, 1)
         return For(_target, _iter, _body, _orelse, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('For', 'stmt', ['target', 'iter', 'body', 'orelse', 'type_comment'], default_none_fields=['type_comment'], doc='For(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)')
+State.ast_type('For', 'stmt', ['target', 'iter', 'body', 'orelse', 'type_comment'], default_none_fields=['type_comment'], field_types=[('target', 'expr', False, False), ('iter', 'expr', False, False), ('body', 'stmt', True, False), ('orelse', 'stmt', True, False), ('type_comment', 'string', False, True)], doc='For(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)')
 
 
 class AsyncFor(stmt):
@@ -1447,7 +1540,7 @@ class AsyncFor(stmt):
         _type_comment = check_string(space, w_type_comment, 1)
         return AsyncFor(_target, _iter, _body, _orelse, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('AsyncFor', 'stmt', ['target', 'iter', 'body', 'orelse', 'type_comment'], default_none_fields=['type_comment'], doc='AsyncFor(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)')
+State.ast_type('AsyncFor', 'stmt', ['target', 'iter', 'body', 'orelse', 'type_comment'], default_none_fields=['type_comment'], field_types=[('target', 'expr', False, False), ('iter', 'expr', False, False), ('body', 'stmt', True, False), ('orelse', 'stmt', True, False), ('type_comment', 'string', False, True)], doc='AsyncFor(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)')
 
 
 class While(stmt):
@@ -1534,7 +1627,7 @@ class While(stmt):
         _orelse = [stmt.from_object(space, w_item) for w_item in orelse_w]
         return While(_test, _body, _orelse, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('While', 'stmt', ['test', 'body', 'orelse'], default_none_fields=[], doc='While(expr test, stmt* body, stmt* orelse)')
+State.ast_type('While', 'stmt', ['test', 'body', 'orelse'], default_none_fields=[], field_types=[('test', 'expr', False, False), ('body', 'stmt', True, False), ('orelse', 'stmt', True, False)], doc='While(expr test, stmt* body, stmt* orelse)')
 
 
 class If(stmt):
@@ -1621,7 +1714,7 @@ class If(stmt):
         _orelse = [stmt.from_object(space, w_item) for w_item in orelse_w]
         return If(_test, _body, _orelse, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('If', 'stmt', ['test', 'body', 'orelse'], default_none_fields=[], doc='If(expr test, stmt* body, stmt* orelse)')
+State.ast_type('If', 'stmt', ['test', 'body', 'orelse'], default_none_fields=[], field_types=[('test', 'expr', False, False), ('body', 'stmt', True, False), ('orelse', 'stmt', True, False)], doc='If(expr test, stmt* body, stmt* orelse)')
 
 
 class With(stmt):
@@ -1706,7 +1799,7 @@ class With(stmt):
         _type_comment = check_string(space, w_type_comment, 1)
         return With(_items, _body, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('With', 'stmt', ['items', 'body', 'type_comment'], default_none_fields=['type_comment'], doc='With(withitem* items, stmt* body, string? type_comment)')
+State.ast_type('With', 'stmt', ['items', 'body', 'type_comment'], default_none_fields=['type_comment'], field_types=[('items', 'withitem', True, False), ('body', 'stmt', True, False), ('type_comment', 'string', False, True)], doc='With(withitem* items, stmt* body, string? type_comment)')
 
 
 class AsyncWith(stmt):
@@ -1791,7 +1884,7 @@ class AsyncWith(stmt):
         _type_comment = check_string(space, w_type_comment, 1)
         return AsyncWith(_items, _body, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('AsyncWith', 'stmt', ['items', 'body', 'type_comment'], default_none_fields=['type_comment'], doc='AsyncWith(withitem* items, stmt* body, string? type_comment)')
+State.ast_type('AsyncWith', 'stmt', ['items', 'body', 'type_comment'], default_none_fields=['type_comment'], field_types=[('items', 'withitem', True, False), ('body', 'stmt', True, False), ('type_comment', 'string', False, True)], doc='AsyncWith(withitem* items, stmt* body, string? type_comment)')
 
 
 class Match(stmt):
@@ -1863,7 +1956,7 @@ class Match(stmt):
         _cases = [match_case.from_object(space, w_item) for w_item in cases_w]
         return Match(_subject, _cases, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Match', 'stmt', ['subject', 'cases'], default_none_fields=[], doc='Match(expr subject, match_case* cases)')
+State.ast_type('Match', 'stmt', ['subject', 'cases'], default_none_fields=[], field_types=[('subject', 'expr', False, False), ('cases', 'match_case', True, False)], doc='Match(expr subject, match_case* cases)')
 
 
 class Raise(stmt):
@@ -1927,7 +2020,7 @@ class Raise(stmt):
         _cause = expr.from_object(space, w_cause)
         return Raise(_exc, _cause, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Raise', 'stmt', ['exc', 'cause'], default_none_fields=['exc', 'cause'], doc='Raise(expr? exc, expr? cause)')
+State.ast_type('Raise', 'stmt', ['exc', 'cause'], default_none_fields=['exc', 'cause'], field_types=[('exc', 'expr', False, True), ('cause', 'expr', False, True)], doc='Raise(expr? exc, expr? cause)')
 
 
 class Try(stmt):
@@ -2035,7 +2128,7 @@ class Try(stmt):
         _finalbody = [stmt.from_object(space, w_item) for w_item in finalbody_w]
         return Try(_body, _handlers, _orelse, _finalbody, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Try', 'stmt', ['body', 'handlers', 'orelse', 'finalbody'], default_none_fields=[], doc='Try(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)')
+State.ast_type('Try', 'stmt', ['body', 'handlers', 'orelse', 'finalbody'], default_none_fields=[], field_types=[('body', 'stmt', True, False), ('handlers', 'excepthandler', True, False), ('orelse', 'stmt', True, False), ('finalbody', 'stmt', True, False)], doc='Try(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)')
 
 
 class TryStar(stmt):
@@ -2143,7 +2236,7 @@ class TryStar(stmt):
         _finalbody = [stmt.from_object(space, w_item) for w_item in finalbody_w]
         return TryStar(_body, _handlers, _orelse, _finalbody, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TryStar', 'stmt', ['body', 'handlers', 'orelse', 'finalbody'], default_none_fields=[], doc='TryStar(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)')
+State.ast_type('TryStar', 'stmt', ['body', 'handlers', 'orelse', 'finalbody'], default_none_fields=[], field_types=[('body', 'stmt', True, False), ('handlers', 'excepthandler', True, False), ('orelse', 'stmt', True, False), ('finalbody', 'stmt', True, False)], doc='TryStar(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)')
 
 
 class Assert(stmt):
@@ -2208,7 +2301,7 @@ class Assert(stmt):
         _msg = expr.from_object(space, w_msg)
         return Assert(_test, _msg, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Assert', 'stmt', ['test', 'msg'], default_none_fields=['msg'], doc='Assert(expr test, expr? msg)')
+State.ast_type('Assert', 'stmt', ['test', 'msg'], default_none_fields=['msg'], field_types=[('test', 'expr', False, False), ('msg', 'expr', False, True)], doc='Assert(expr test, expr? msg)')
 
 
 class Import(stmt):
@@ -2271,7 +2364,7 @@ class Import(stmt):
         _names = [alias.from_object(space, w_item) for w_item in names_w]
         return Import(_names, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Import', 'stmt', ['names'], default_none_fields=[], doc='Import(alias* names)')
+State.ast_type('Import', 'stmt', ['names'], default_none_fields=[], field_types=[('names', 'alias', True, False)], doc='Import(alias* names)')
 
 
 class ImportFrom(stmt):
@@ -2346,7 +2439,7 @@ class ImportFrom(stmt):
         _level = obj_to_int(space, w_level, True)
         return ImportFrom(_module, _names, _level, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ImportFrom', 'stmt', ['module', 'names', 'level'], default_none_fields=['module', 'level'], doc='ImportFrom(identifier? module, alias* names, int? level)')
+State.ast_type('ImportFrom', 'stmt', ['module', 'names', 'level'], default_none_fields=['module', 'level'], field_types=[('module', 'identifier', False, True), ('names', 'alias', True, False), ('level', 'int', False, True)], doc='ImportFrom(identifier? module, alias* names, int? level)')
 
 
 class Global(stmt):
@@ -2405,7 +2498,7 @@ class Global(stmt):
         _names = [space.text_w(w_item) for w_item in names_w]
         return Global(_names, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Global', 'stmt', ['names'], default_none_fields=[], doc='Global(identifier* names)')
+State.ast_type('Global', 'stmt', ['names'], default_none_fields=[], field_types=[('names', 'identifier', True, False)], doc='Global(identifier* names)')
 
 
 class Nonlocal(stmt):
@@ -2464,7 +2557,7 @@ class Nonlocal(stmt):
         _names = [space.text_w(w_item) for w_item in names_w]
         return Nonlocal(_names, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Nonlocal', 'stmt', ['names'], default_none_fields=[], doc='Nonlocal(identifier* names)')
+State.ast_type('Nonlocal', 'stmt', ['names'], default_none_fields=[], field_types=[('names', 'identifier', True, False)], doc='Nonlocal(identifier* names)')
 
 
 class Expr(stmt):
@@ -2521,7 +2614,7 @@ class Expr(stmt):
             raise_required_value(space, w_node, 'value')
         return Expr(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Expr', 'stmt', ['value'], default_none_fields=[], doc='Expr(expr value)')
+State.ast_type('Expr', 'stmt', ['value'], default_none_fields=[], field_types=[('value', 'expr', False, False)], doc='Expr(expr value)')
 
 
 class Pass(stmt):
@@ -2569,7 +2662,7 @@ class Pass(stmt):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return Pass(_lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Pass', 'stmt', [], default_none_fields=[], doc='Pass')
+State.ast_type('Pass', 'stmt', [], default_none_fields=[], field_types=[], doc='Pass')
 
 
 class Break(stmt):
@@ -2617,7 +2710,7 @@ class Break(stmt):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return Break(_lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Break', 'stmt', [], default_none_fields=[], doc='Break')
+State.ast_type('Break', 'stmt', [], default_none_fields=[], field_types=[], doc='Break')
 
 
 class Continue(stmt):
@@ -2665,7 +2758,7 @@ class Continue(stmt):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return Continue(_lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Continue', 'stmt', [], default_none_fields=[], doc='Continue')
+State.ast_type('Continue', 'stmt', [], default_none_fields=[], field_types=[], doc='Continue')
 
 
 class expr(AST):
@@ -2808,7 +2901,7 @@ class BoolOp(expr):
         _values = [expr.from_object(space, w_item) for w_item in values_w]
         return BoolOp(_op, _values, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('BoolOp', 'expr', ['op', 'values'], default_none_fields=[], doc='BoolOp(boolop op, expr* values)')
+State.ast_type('BoolOp', 'expr', ['op', 'values'], default_none_fields=[], field_types=[('op', 'boolop', False, False), ('values', 'expr', True, False)], doc='BoolOp(boolop op, expr* values)')
 
 
 class NamedExpr(expr):
@@ -2874,7 +2967,7 @@ class NamedExpr(expr):
             raise_required_value(space, w_node, 'value')
         return NamedExpr(_target, _value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('NamedExpr', 'expr', ['target', 'value'], default_none_fields=[], doc='NamedExpr(expr target, expr value)')
+State.ast_type('NamedExpr', 'expr', ['target', 'value'], default_none_fields=[], field_types=[('target', 'expr', False, False), ('value', 'expr', False, False)], doc='NamedExpr(expr target, expr value)')
 
 
 class BinOp(expr):
@@ -2948,7 +3041,7 @@ class BinOp(expr):
             raise_required_value(space, w_node, 'right')
         return BinOp(_left, _op, _right, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('BinOp', 'expr', ['left', 'op', 'right'], default_none_fields=[], doc='BinOp(expr left, operator op, expr right)')
+State.ast_type('BinOp', 'expr', ['left', 'op', 'right'], default_none_fields=[], field_types=[('left', 'expr', False, False), ('op', 'operator', False, False), ('right', 'expr', False, False)], doc='BinOp(expr left, operator op, expr right)')
 
 
 class UnaryOp(expr):
@@ -3013,7 +3106,7 @@ class UnaryOp(expr):
             raise_required_value(space, w_node, 'operand')
         return UnaryOp(_op, _operand, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('UnaryOp', 'expr', ['op', 'operand'], default_none_fields=[], doc='UnaryOp(unaryop op, expr operand)')
+State.ast_type('UnaryOp', 'expr', ['op', 'operand'], default_none_fields=[], field_types=[('op', 'unaryop', False, False), ('operand', 'expr', False, False)], doc='UnaryOp(unaryop op, expr operand)')
 
 
 class Lambda(expr):
@@ -3079,7 +3172,7 @@ class Lambda(expr):
             raise_required_value(space, w_node, 'body')
         return Lambda(_args, _body, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Lambda', 'expr', ['args', 'body'], default_none_fields=[], doc='Lambda(arguments args, expr body)')
+State.ast_type('Lambda', 'expr', ['args', 'body'], default_none_fields=[], field_types=[('args', 'arguments', False, False), ('body', 'expr', False, False)], doc='Lambda(arguments args, expr body)')
 
 
 class IfExp(expr):
@@ -3154,7 +3247,7 @@ class IfExp(expr):
             raise_required_value(space, w_node, 'orelse')
         return IfExp(_test, _body, _orelse, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('IfExp', 'expr', ['test', 'body', 'orelse'], default_none_fields=[], doc='IfExp(expr test, expr body, expr orelse)')
+State.ast_type('IfExp', 'expr', ['test', 'body', 'orelse'], default_none_fields=[], field_types=[('test', 'expr', False, False), ('body', 'expr', False, False), ('orelse', 'expr', False, False)], doc='IfExp(expr test, expr body, expr orelse)')
 
 
 class Dict(expr):
@@ -3232,7 +3325,7 @@ class Dict(expr):
         _values = [expr.from_object(space, w_item) for w_item in values_w]
         return Dict(_keys, _values, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Dict', 'expr', ['keys', 'values'], default_none_fields=[], doc='Dict(expr* keys, expr* values)')
+State.ast_type('Dict', 'expr', ['keys', 'values'], default_none_fields=[], field_types=[('keys', 'expr', True, False), ('values', 'expr', True, False)], doc='Dict(expr* keys, expr* values)')
 
 
 class Set(expr):
@@ -3295,7 +3388,7 @@ class Set(expr):
         _elts = [expr.from_object(space, w_item) for w_item in elts_w]
         return Set(_elts, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Set', 'expr', ['elts'], default_none_fields=[], doc='Set(expr* elts)')
+State.ast_type('Set', 'expr', ['elts'], default_none_fields=[], field_types=[('elts', 'expr', True, False)], doc='Set(expr* elts)')
 
 
 class ListComp(expr):
@@ -3367,7 +3460,7 @@ class ListComp(expr):
         _generators = [comprehension.from_object(space, w_item) for w_item in generators_w]
         return ListComp(_elt, _generators, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ListComp', 'expr', ['elt', 'generators'], default_none_fields=[], doc='ListComp(expr elt, comprehension* generators)')
+State.ast_type('ListComp', 'expr', ['elt', 'generators'], default_none_fields=[], field_types=[('elt', 'expr', False, False), ('generators', 'comprehension', True, False)], doc='ListComp(expr elt, comprehension* generators)')
 
 
 class SetComp(expr):
@@ -3439,7 +3532,7 @@ class SetComp(expr):
         _generators = [comprehension.from_object(space, w_item) for w_item in generators_w]
         return SetComp(_elt, _generators, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('SetComp', 'expr', ['elt', 'generators'], default_none_fields=[], doc='SetComp(expr elt, comprehension* generators)')
+State.ast_type('SetComp', 'expr', ['elt', 'generators'], default_none_fields=[], field_types=[('elt', 'expr', False, False), ('generators', 'comprehension', True, False)], doc='SetComp(expr elt, comprehension* generators)')
 
 
 class DictComp(expr):
@@ -3520,7 +3613,7 @@ class DictComp(expr):
         _generators = [comprehension.from_object(space, w_item) for w_item in generators_w]
         return DictComp(_key, _value, _generators, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('DictComp', 'expr', ['key', 'value', 'generators'], default_none_fields=[], doc='DictComp(expr key, expr value, comprehension* generators)')
+State.ast_type('DictComp', 'expr', ['key', 'value', 'generators'], default_none_fields=[], field_types=[('key', 'expr', False, False), ('value', 'expr', False, False), ('generators', 'comprehension', True, False)], doc='DictComp(expr key, expr value, comprehension* generators)')
 
 
 class GeneratorExp(expr):
@@ -3592,7 +3685,7 @@ class GeneratorExp(expr):
         _generators = [comprehension.from_object(space, w_item) for w_item in generators_w]
         return GeneratorExp(_elt, _generators, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('GeneratorExp', 'expr', ['elt', 'generators'], default_none_fields=[], doc='GeneratorExp(expr elt, comprehension* generators)')
+State.ast_type('GeneratorExp', 'expr', ['elt', 'generators'], default_none_fields=[], field_types=[('elt', 'expr', False, False), ('generators', 'comprehension', True, False)], doc='GeneratorExp(expr elt, comprehension* generators)')
 
 
 class Await(expr):
@@ -3649,7 +3742,7 @@ class Await(expr):
             raise_required_value(space, w_node, 'value')
         return Await(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Await', 'expr', ['value'], default_none_fields=[], doc='Await(expr value)')
+State.ast_type('Await', 'expr', ['value'], default_none_fields=[], field_types=[('value', 'expr', False, False)], doc='Await(expr value)')
 
 
 class Yield(expr):
@@ -3705,7 +3798,7 @@ class Yield(expr):
         _value = expr.from_object(space, w_value)
         return Yield(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Yield', 'expr', ['value'], default_none_fields=['value'], doc='Yield(expr? value)')
+State.ast_type('Yield', 'expr', ['value'], default_none_fields=['value'], field_types=[('value', 'expr', False, True)], doc='Yield(expr? value)')
 
 
 class YieldFrom(expr):
@@ -3762,7 +3855,7 @@ class YieldFrom(expr):
             raise_required_value(space, w_node, 'value')
         return YieldFrom(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('YieldFrom', 'expr', ['value'], default_none_fields=[], doc='YieldFrom(expr value)')
+State.ast_type('YieldFrom', 'expr', ['value'], default_none_fields=[], field_types=[('value', 'expr', False, False)], doc='YieldFrom(expr value)')
 
 
 class Compare(expr):
@@ -3845,7 +3938,7 @@ class Compare(expr):
         _comparators = [expr.from_object(space, w_item) for w_item in comparators_w]
         return Compare(_left, _ops, _comparators, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Compare', 'expr', ['left', 'ops', 'comparators'], default_none_fields=[], doc='Compare(expr left, cmpop* ops, expr* comparators)')
+State.ast_type('Compare', 'expr', ['left', 'ops', 'comparators'], default_none_fields=[], field_types=[('left', 'expr', False, False), ('ops', 'cmpop', True, False), ('comparators', 'expr', True, False)], doc='Compare(expr left, cmpop* ops, expr* comparators)')
 
 
 class Call(expr):
@@ -3932,7 +4025,7 @@ class Call(expr):
         _keywords = [keyword.from_object(space, w_item) for w_item in keywords_w]
         return Call(_func, _args, _keywords, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Call', 'expr', ['func', 'args', 'keywords'], default_none_fields=[], doc='Call(expr func, expr* args, keyword* keywords)')
+State.ast_type('Call', 'expr', ['func', 'args', 'keywords'], default_none_fields=[], field_types=[('func', 'expr', False, False), ('args', 'expr', True, False), ('keywords', 'keyword', True, False)], doc='Call(expr func, expr* args, keyword* keywords)')
 
 
 class RevDBMetaVar(expr):
@@ -3986,7 +4079,7 @@ class RevDBMetaVar(expr):
         _metavar = obj_to_int(space, w_metavar, False)
         return RevDBMetaVar(_metavar, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('RevDBMetaVar', 'expr', ['metavar'], default_none_fields=[], doc='RevDBMetaVar(int metavar)')
+State.ast_type('RevDBMetaVar', 'expr', ['metavar'], default_none_fields=[], field_types=[('metavar', 'int', False, False)], doc='RevDBMetaVar(int metavar)')
 
 
 class FormattedValue(expr):
@@ -4057,7 +4150,7 @@ class FormattedValue(expr):
         _format_spec = expr.from_object(space, w_format_spec)
         return FormattedValue(_value, _conversion, _format_spec, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('FormattedValue', 'expr', ['value', 'conversion', 'format_spec'], default_none_fields=['format_spec'], doc='FormattedValue(expr value, int conversion, expr? format_spec)')
+State.ast_type('FormattedValue', 'expr', ['value', 'conversion', 'format_spec'], default_none_fields=['format_spec'], field_types=[('value', 'expr', False, False), ('conversion', 'int', False, False), ('format_spec', 'expr', False, True)], doc='FormattedValue(expr value, int conversion, expr? format_spec)')
 
 
 class JoinedStr(expr):
@@ -4120,7 +4213,7 @@ class JoinedStr(expr):
         _values = [expr.from_object(space, w_item) for w_item in values_w]
         return JoinedStr(_values, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('JoinedStr', 'expr', ['values'], default_none_fields=[], doc='JoinedStr(expr* values)')
+State.ast_type('JoinedStr', 'expr', ['values'], default_none_fields=[], field_types=[('values', 'expr', True, False)], doc='JoinedStr(expr* values)')
 
 
 class Constant(expr):
@@ -4183,7 +4276,7 @@ class Constant(expr):
         _kind = check_string(space, w_kind, 1)
         return Constant(_value, _kind, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Constant', 'expr', ['value', 'kind'], default_none_fields=['kind'], doc='Constant(constant value, string? kind)')
+State.ast_type('Constant', 'expr', ['value', 'kind'], default_none_fields=['kind'], field_types=[('value', 'constant', False, False), ('kind', 'string', False, True)], doc='Constant(constant value, string? kind)')
 
 
 class Attribute(expr):
@@ -4256,7 +4349,7 @@ class Attribute(expr):
             raise_required_value(space, w_node, 'ctx')
         return Attribute(_value, _attr, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Attribute', 'expr', ['value', 'attr', 'ctx'], default_none_fields=[], doc='Attribute(expr value, identifier attr, expr_context ctx)')
+State.ast_type('Attribute', 'expr', ['value', 'attr', 'ctx'], default_none_fields=[], field_types=[('value', 'expr', False, False), ('attr', 'identifier', False, False), ('ctx', 'expr_context', False, False)], doc='Attribute(expr value, identifier attr, expr_context ctx)')
 
 
 class Subscript(expr):
@@ -4330,7 +4423,7 @@ class Subscript(expr):
             raise_required_value(space, w_node, 'ctx')
         return Subscript(_value, _slice, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Subscript', 'expr', ['value', 'slice', 'ctx'], default_none_fields=[], doc='Subscript(expr value, expr slice, expr_context ctx)')
+State.ast_type('Subscript', 'expr', ['value', 'slice', 'ctx'], default_none_fields=[], field_types=[('value', 'expr', False, False), ('slice', 'expr', False, False), ('ctx', 'expr_context', False, False)], doc='Subscript(expr value, expr slice, expr_context ctx)')
 
 
 class Starred(expr):
@@ -4395,7 +4488,7 @@ class Starred(expr):
             raise_required_value(space, w_node, 'ctx')
         return Starred(_value, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Starred', 'expr', ['value', 'ctx'], default_none_fields=[], doc='Starred(expr value, expr_context ctx)')
+State.ast_type('Starred', 'expr', ['value', 'ctx'], default_none_fields=[], field_types=[('value', 'expr', False, False), ('ctx', 'expr_context', False, False)], doc='Starred(expr value, expr_context ctx)')
 
 
 class Name(expr):
@@ -4459,7 +4552,7 @@ class Name(expr):
             raise_required_value(space, w_node, 'ctx')
         return Name(_id, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Name', 'expr', ['id', 'ctx'], default_none_fields=[], doc='Name(identifier id, expr_context ctx)')
+State.ast_type('Name', 'expr', ['id', 'ctx'], default_none_fields=[], field_types=[('id', 'identifier', False, False), ('ctx', 'expr_context', False, False)], doc='Name(identifier id, expr_context ctx)')
 
 
 class List(expr):
@@ -4530,7 +4623,7 @@ class List(expr):
             raise_required_value(space, w_node, 'ctx')
         return List(_elts, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('List', 'expr', ['elts', 'ctx'], default_none_fields=[], doc='List(expr* elts, expr_context ctx)')
+State.ast_type('List', 'expr', ['elts', 'ctx'], default_none_fields=[], field_types=[('elts', 'expr', True, False), ('ctx', 'expr_context', False, False)], doc='List(expr* elts, expr_context ctx)')
 
 
 class Tuple(expr):
@@ -4601,7 +4694,7 @@ class Tuple(expr):
             raise_required_value(space, w_node, 'ctx')
         return Tuple(_elts, _ctx, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Tuple', 'expr', ['elts', 'ctx'], default_none_fields=[], doc='Tuple(expr* elts, expr_context ctx)')
+State.ast_type('Tuple', 'expr', ['elts', 'ctx'], default_none_fields=[], field_types=[('elts', 'expr', True, False), ('ctx', 'expr_context', False, False)], doc='Tuple(expr* elts, expr_context ctx)')
 
 
 class Slice(expr):
@@ -4673,7 +4766,7 @@ class Slice(expr):
         _step = expr.from_object(space, w_step)
         return Slice(_lower, _upper, _step, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('Slice', 'expr', ['lower', 'upper', 'step'], default_none_fields=['lower', 'upper', 'step'], doc='Slice(expr? lower, expr? upper, expr? step)')
+State.ast_type('Slice', 'expr', ['lower', 'upper', 'step'], default_none_fields=['lower', 'upper', 'step'], field_types=[('lower', 'expr', False, True), ('upper', 'expr', False, True), ('step', 'expr', False, True)], doc='Slice(expr? lower, expr? upper, expr? step)')
 
 
 class expr_context(AST):
@@ -4692,17 +4785,17 @@ State.ast_type('expr_context', 'AST', None, doc='expr_context = Load | Store | D
 class _Load(expr_context):
     def to_object(self, space):
         return space.call_function(get(space).w_Load)
-State.ast_type('Load', 'expr_context', None, doc='Load')
+State.ast_type('Load', 'expr_context', None, field_types=[], doc='Load')
 
 class _Store(expr_context):
     def to_object(self, space):
         return space.call_function(get(space).w_Store)
-State.ast_type('Store', 'expr_context', None, doc='Store')
+State.ast_type('Store', 'expr_context', None, field_types=[], doc='Store')
 
 class _Del(expr_context):
     def to_object(self, space):
         return space.call_function(get(space).w_Del)
-State.ast_type('Del', 'expr_context', None, doc='Del')
+State.ast_type('Del', 'expr_context', None, field_types=[], doc='Del')
 
 Load = 1
 Store = 2
@@ -4728,12 +4821,12 @@ State.ast_type('boolop', 'AST', None, doc='boolop = And | Or')
 class _And(boolop):
     def to_object(self, space):
         return space.call_function(get(space).w_And)
-State.ast_type('And', 'boolop', None, doc='And')
+State.ast_type('And', 'boolop', None, field_types=[], doc='And')
 
 class _Or(boolop):
     def to_object(self, space):
         return space.call_function(get(space).w_Or)
-State.ast_type('Or', 'boolop', None, doc='Or')
+State.ast_type('Or', 'boolop', None, field_types=[], doc='Or')
 
 And = 1
 Or = 2
@@ -4779,67 +4872,67 @@ State.ast_type('operator', 'AST', None, doc='operator = Add | Sub | Mult | MatMu
 class _Add(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Add)
-State.ast_type('Add', 'operator', None, doc='Add')
+State.ast_type('Add', 'operator', None, field_types=[], doc='Add')
 
 class _Sub(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Sub)
-State.ast_type('Sub', 'operator', None, doc='Sub')
+State.ast_type('Sub', 'operator', None, field_types=[], doc='Sub')
 
 class _Mult(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Mult)
-State.ast_type('Mult', 'operator', None, doc='Mult')
+State.ast_type('Mult', 'operator', None, field_types=[], doc='Mult')
 
 class _MatMult(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_MatMult)
-State.ast_type('MatMult', 'operator', None, doc='MatMult')
+State.ast_type('MatMult', 'operator', None, field_types=[], doc='MatMult')
 
 class _Div(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Div)
-State.ast_type('Div', 'operator', None, doc='Div')
+State.ast_type('Div', 'operator', None, field_types=[], doc='Div')
 
 class _Mod(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Mod)
-State.ast_type('Mod', 'operator', None, doc='Mod')
+State.ast_type('Mod', 'operator', None, field_types=[], doc='Mod')
 
 class _Pow(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_Pow)
-State.ast_type('Pow', 'operator', None, doc='Pow')
+State.ast_type('Pow', 'operator', None, field_types=[], doc='Pow')
 
 class _LShift(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_LShift)
-State.ast_type('LShift', 'operator', None, doc='LShift')
+State.ast_type('LShift', 'operator', None, field_types=[], doc='LShift')
 
 class _RShift(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_RShift)
-State.ast_type('RShift', 'operator', None, doc='RShift')
+State.ast_type('RShift', 'operator', None, field_types=[], doc='RShift')
 
 class _BitOr(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_BitOr)
-State.ast_type('BitOr', 'operator', None, doc='BitOr')
+State.ast_type('BitOr', 'operator', None, field_types=[], doc='BitOr')
 
 class _BitXor(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_BitXor)
-State.ast_type('BitXor', 'operator', None, doc='BitXor')
+State.ast_type('BitXor', 'operator', None, field_types=[], doc='BitXor')
 
 class _BitAnd(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_BitAnd)
-State.ast_type('BitAnd', 'operator', None, doc='BitAnd')
+State.ast_type('BitAnd', 'operator', None, field_types=[], doc='BitAnd')
 
 class _FloorDiv(operator):
     def to_object(self, space):
         return space.call_function(get(space).w_FloorDiv)
-State.ast_type('FloorDiv', 'operator', None, doc='FloorDiv')
+State.ast_type('FloorDiv', 'operator', None, field_types=[], doc='FloorDiv')
 
 Add = 1
 Sub = 2
@@ -4889,22 +4982,22 @@ State.ast_type('unaryop', 'AST', None, doc='unaryop = Invert | Not | UAdd | USub
 class _Invert(unaryop):
     def to_object(self, space):
         return space.call_function(get(space).w_Invert)
-State.ast_type('Invert', 'unaryop', None, doc='Invert')
+State.ast_type('Invert', 'unaryop', None, field_types=[], doc='Invert')
 
 class _Not(unaryop):
     def to_object(self, space):
         return space.call_function(get(space).w_Not)
-State.ast_type('Not', 'unaryop', None, doc='Not')
+State.ast_type('Not', 'unaryop', None, field_types=[], doc='Not')
 
 class _UAdd(unaryop):
     def to_object(self, space):
         return space.call_function(get(space).w_UAdd)
-State.ast_type('UAdd', 'unaryop', None, doc='UAdd')
+State.ast_type('UAdd', 'unaryop', None, field_types=[], doc='UAdd')
 
 class _USub(unaryop):
     def to_object(self, space):
         return space.call_function(get(space).w_USub)
-State.ast_type('USub', 'unaryop', None, doc='USub')
+State.ast_type('USub', 'unaryop', None, field_types=[], doc='USub')
 
 Invert = 1
 Not = 2
@@ -4948,52 +5041,52 @@ State.ast_type('cmpop', 'AST', None, doc='cmpop = Eq | NotEq | Lt | LtE | Gt | G
 class _Eq(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_Eq)
-State.ast_type('Eq', 'cmpop', None, doc='Eq')
+State.ast_type('Eq', 'cmpop', None, field_types=[], doc='Eq')
 
 class _NotEq(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_NotEq)
-State.ast_type('NotEq', 'cmpop', None, doc='NotEq')
+State.ast_type('NotEq', 'cmpop', None, field_types=[], doc='NotEq')
 
 class _Lt(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_Lt)
-State.ast_type('Lt', 'cmpop', None, doc='Lt')
+State.ast_type('Lt', 'cmpop', None, field_types=[], doc='Lt')
 
 class _LtE(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_LtE)
-State.ast_type('LtE', 'cmpop', None, doc='LtE')
+State.ast_type('LtE', 'cmpop', None, field_types=[], doc='LtE')
 
 class _Gt(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_Gt)
-State.ast_type('Gt', 'cmpop', None, doc='Gt')
+State.ast_type('Gt', 'cmpop', None, field_types=[], doc='Gt')
 
 class _GtE(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_GtE)
-State.ast_type('GtE', 'cmpop', None, doc='GtE')
+State.ast_type('GtE', 'cmpop', None, field_types=[], doc='GtE')
 
 class _Is(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_Is)
-State.ast_type('Is', 'cmpop', None, doc='Is')
+State.ast_type('Is', 'cmpop', None, field_types=[], doc='Is')
 
 class _IsNot(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_IsNot)
-State.ast_type('IsNot', 'cmpop', None, doc='IsNot')
+State.ast_type('IsNot', 'cmpop', None, field_types=[], doc='IsNot')
 
 class _In(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_In)
-State.ast_type('In', 'cmpop', None, doc='In')
+State.ast_type('In', 'cmpop', None, field_types=[], doc='In')
 
 class _NotIn(cmpop):
     def to_object(self, space):
         return space.call_function(get(space).w_NotIn)
-State.ast_type('NotIn', 'cmpop', None, doc='NotIn')
+State.ast_type('NotIn', 'cmpop', None, field_types=[], doc='NotIn')
 
 Eq = 1
 NotEq = 2
@@ -5076,7 +5169,7 @@ class comprehension(AST):
         _is_async = obj_to_int(space, w_is_async, False)
         return comprehension(_target, _iter, _ifs, _is_async)
 
-State.ast_type('comprehension', 'AST', ['target', 'iter', 'ifs', 'is_async'], default_none_fields=[], doc='comprehension(expr target, expr iter, expr* ifs, int is_async)')
+State.ast_type('comprehension', 'AST', ['target', 'iter', 'ifs', 'is_async'], default_none_fields=[], field_types=[('target', 'expr', False, False), ('iter', 'expr', False, False), ('ifs', 'expr', True, False), ('is_async', 'int', False, False)], doc='comprehension(expr target, expr iter, expr* ifs, int is_async)')
 
 class excepthandler(AST):
 
@@ -5170,7 +5263,7 @@ class ExceptHandler(excepthandler):
         _body = [stmt.from_object(space, w_item) for w_item in body_w]
         return ExceptHandler(_type, _name, _body, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ExceptHandler', 'excepthandler', ['type', 'name', 'body'], default_none_fields=['type', 'name'], doc='ExceptHandler(expr? type, identifier? name, stmt* body)')
+State.ast_type('ExceptHandler', 'excepthandler', ['type', 'name', 'body'], default_none_fields=['type', 'name'], field_types=[('type', 'expr', False, True), ('name', 'identifier', False, True), ('body', 'stmt', True, False)], doc='ExceptHandler(expr? type, identifier? name, stmt* body)')
 
 
 class arguments(AST):
@@ -5282,7 +5375,7 @@ class arguments(AST):
         _defaults = [expr.from_object(space, w_item) for w_item in defaults_w]
         return arguments(_posonlyargs, _args, _vararg, _kwonlyargs, _kw_defaults, _kwarg, _defaults)
 
-State.ast_type('arguments', 'AST', ['posonlyargs', 'args', 'vararg', 'kwonlyargs', 'kw_defaults', 'kwarg', 'defaults'], default_none_fields=['vararg', 'kwarg'], doc='arguments(arg* posonlyargs, arg* args, arg? vararg, arg* kwonlyargs, expr* kw_defaults, arg? kwarg, expr* defaults)')
+State.ast_type('arguments', 'AST', ['posonlyargs', 'args', 'vararg', 'kwonlyargs', 'kw_defaults', 'kwarg', 'defaults'], default_none_fields=['vararg', 'kwarg'], field_types=[('posonlyargs', 'arg', True, False), ('args', 'arg', True, False), ('vararg', 'arg', False, True), ('kwonlyargs', 'arg', True, False), ('kw_defaults', 'expr', True, False), ('kwarg', 'arg', False, True), ('defaults', 'expr', True, False)], doc='arguments(arg* posonlyargs, arg* args, arg? vararg, arg* kwonlyargs, expr* kw_defaults, arg? kwarg, expr* defaults)')
 
 class arg(AST):
 
@@ -5355,7 +5448,7 @@ class arg(AST):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return arg(_arg, _annotation, _type_comment, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('arg', 'AST', ['arg', 'annotation', 'type_comment'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['annotation', 'type_comment', 'end_lineno', 'end_col_offset'], doc='arg(identifier arg, expr? annotation, string? type_comment)')
+State.ast_type('arg', 'AST', ['arg', 'annotation', 'type_comment'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['annotation', 'type_comment', 'end_lineno', 'end_col_offset'], field_types=[('arg', 'identifier', False, False), ('annotation', 'expr', False, True), ('type_comment', 'string', False, True)], doc='arg(identifier arg, expr? annotation, string? type_comment)')
 
 class keyword(AST):
 
@@ -5420,7 +5513,7 @@ class keyword(AST):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return keyword(_arg, _value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('keyword', 'AST', ['arg', 'value'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['arg', 'end_lineno', 'end_col_offset'], doc='keyword(identifier? arg, expr value)')
+State.ast_type('keyword', 'AST', ['arg', 'value'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['arg', 'end_lineno', 'end_col_offset'], field_types=[('arg', 'identifier', False, True), ('value', 'expr', False, False)], doc='keyword(identifier? arg, expr value)')
 
 class alias(AST):
 
@@ -5484,7 +5577,7 @@ class alias(AST):
             _end_col_offset = obj_to_int(space, w_end_col_offset, True)
         return alias(_name, _asname, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('alias', 'AST', ['name', 'asname'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['asname', 'end_lineno', 'end_col_offset'], doc='alias(identifier name, identifier? asname)')
+State.ast_type('alias', 'AST', ['name', 'asname'], ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=['asname', 'end_lineno', 'end_col_offset'], field_types=[('name', 'identifier', False, False), ('asname', 'identifier', False, True)], doc='alias(identifier name, identifier? asname)')
 
 class withitem(AST):
 
@@ -5521,7 +5614,7 @@ class withitem(AST):
         _optional_vars = expr.from_object(space, w_optional_vars)
         return withitem(_context_expr, _optional_vars)
 
-State.ast_type('withitem', 'AST', ['context_expr', 'optional_vars'], default_none_fields=['optional_vars'], doc='withitem(expr context_expr, expr? optional_vars)')
+State.ast_type('withitem', 'AST', ['context_expr', 'optional_vars'], default_none_fields=['optional_vars'], field_types=[('context_expr', 'expr', False, False), ('optional_vars', 'expr', False, True)], doc='withitem(expr context_expr, expr? optional_vars)')
 
 class match_case(AST):
 
@@ -5573,7 +5666,7 @@ class match_case(AST):
         _body = [stmt.from_object(space, w_item) for w_item in body_w]
         return match_case(_pattern, _guard, _body)
 
-State.ast_type('match_case', 'AST', ['pattern', 'guard', 'body'], default_none_fields=['guard'], doc='match_case(pattern pattern, expr? guard, stmt* body)')
+State.ast_type('match_case', 'AST', ['pattern', 'guard', 'body'], default_none_fields=['guard'], field_types=[('pattern', 'pattern', False, False), ('guard', 'expr', False, True), ('body', 'stmt', True, False)], doc='match_case(pattern pattern, expr? guard, stmt* body)')
 
 class pattern(AST):
 
@@ -5661,7 +5754,7 @@ class MatchValue(pattern):
             raise_required_value(space, w_node, 'value')
         return MatchValue(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchValue', 'pattern', ['value'], default_none_fields=[], doc='MatchValue(expr value)')
+State.ast_type('MatchValue', 'pattern', ['value'], default_none_fields=[], field_types=[('value', 'expr', False, False)], doc='MatchValue(expr value)')
 
 
 class MatchSingleton(pattern):
@@ -5717,7 +5810,7 @@ class MatchSingleton(pattern):
             raise_required_value(space, w_node, 'value')
         return MatchSingleton(_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchSingleton', 'pattern', ['value'], default_none_fields=[], doc='MatchSingleton(constant value)')
+State.ast_type('MatchSingleton', 'pattern', ['value'], default_none_fields=[], field_types=[('value', 'constant', False, False)], doc='MatchSingleton(constant value)')
 
 
 class MatchSequence(pattern):
@@ -5780,7 +5873,7 @@ class MatchSequence(pattern):
         _patterns = [pattern.from_object(space, w_item) for w_item in patterns_w]
         return MatchSequence(_patterns, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchSequence', 'pattern', ['patterns'], default_none_fields=[], doc='MatchSequence(pattern* patterns)')
+State.ast_type('MatchSequence', 'pattern', ['patterns'], default_none_fields=[], field_types=[('patterns', 'pattern', True, False)], doc='MatchSequence(pattern* patterns)')
 
 
 class MatchMapping(pattern):
@@ -5864,7 +5957,7 @@ class MatchMapping(pattern):
         _rest = space.text_or_none_w(w_rest)
         return MatchMapping(_keys, _patterns, _rest, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchMapping', 'pattern', ['keys', 'patterns', 'rest'], default_none_fields=['rest'], doc='MatchMapping(expr* keys, pattern* patterns, identifier? rest)')
+State.ast_type('MatchMapping', 'pattern', ['keys', 'patterns', 'rest'], default_none_fields=['rest'], field_types=[('keys', 'expr', True, False), ('patterns', 'pattern', True, False), ('rest', 'identifier', False, True)], doc='MatchMapping(expr* keys, pattern* patterns, identifier? rest)')
 
 
 class MatchClass(pattern):
@@ -5962,7 +6055,7 @@ class MatchClass(pattern):
         _kwd_patterns = [pattern.from_object(space, w_item) for w_item in kwd_patterns_w]
         return MatchClass(_cls, _patterns, _kwd_attrs, _kwd_patterns, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchClass', 'pattern', ['cls', 'patterns', 'kwd_attrs', 'kwd_patterns'], default_none_fields=[], doc='MatchClass(expr cls, pattern* patterns, identifier* kwd_attrs, pattern* kwd_patterns)')
+State.ast_type('MatchClass', 'pattern', ['cls', 'patterns', 'kwd_attrs', 'kwd_patterns'], default_none_fields=[], field_types=[('cls', 'expr', False, False), ('patterns', 'pattern', True, False), ('kwd_attrs', 'identifier', True, False), ('kwd_patterns', 'pattern', True, False)], doc='MatchClass(expr cls, pattern* patterns, identifier* kwd_attrs, pattern* kwd_patterns)')
 
 
 class MatchStar(pattern):
@@ -6016,7 +6109,7 @@ class MatchStar(pattern):
         _name = space.text_or_none_w(w_name)
         return MatchStar(_name, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchStar', 'pattern', ['name'], default_none_fields=['name'], doc='MatchStar(identifier? name)')
+State.ast_type('MatchStar', 'pattern', ['name'], default_none_fields=['name'], field_types=[('name', 'identifier', False, True)], doc='MatchStar(identifier? name)')
 
 
 class MatchAs(pattern):
@@ -6078,7 +6171,7 @@ class MatchAs(pattern):
         _name = space.text_or_none_w(w_name)
         return MatchAs(_pattern, _name, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchAs', 'pattern', ['pattern', 'name'], default_none_fields=['pattern', 'name'], doc='MatchAs(pattern? pattern, identifier? name)')
+State.ast_type('MatchAs', 'pattern', ['pattern', 'name'], default_none_fields=['pattern', 'name'], field_types=[('pattern', 'pattern', False, True), ('name', 'identifier', False, True)], doc='MatchAs(pattern? pattern, identifier? name)')
 
 
 class MatchOr(pattern):
@@ -6141,7 +6234,7 @@ class MatchOr(pattern):
         _patterns = [pattern.from_object(space, w_item) for w_item in patterns_w]
         return MatchOr(_patterns, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('MatchOr', 'pattern', ['patterns'], default_none_fields=[], doc='MatchOr(pattern* patterns)')
+State.ast_type('MatchOr', 'pattern', ['patterns'], default_none_fields=[], field_types=[('patterns', 'pattern', True, False)], doc='MatchOr(pattern* patterns)')
 
 
 class type_ignore(AST):
@@ -6187,7 +6280,7 @@ class TypeIgnore(type_ignore):
             raise_required_value(space, w_node, 'tag')
         return TypeIgnore(_lineno, _tag)
 
-State.ast_type('TypeIgnore', 'type_ignore', ['lineno', 'tag'], default_none_fields=[], doc='TypeIgnore(int lineno, string tag)')
+State.ast_type('TypeIgnore', 'type_ignore', ['lineno', 'tag'], default_none_fields=[], field_types=[('lineno', 'int', False, False), ('tag', 'string', False, False)], doc='TypeIgnore(int lineno, string tag)')
 
 
 class type_param(AST):
@@ -6273,7 +6366,7 @@ class TypeVar(type_param):
         _bound = expr.from_object(space, w_bound)
         return TypeVar(_name, _bound, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TypeVar', 'type_param', ['name', 'bound'], default_none_fields=['bound'], doc='TypeVar(identifier name, expr? bound)')
+State.ast_type('TypeVar', 'type_param', ['name', 'bound'], default_none_fields=['bound'], field_types=[('name', 'identifier', False, False), ('bound', 'expr', False, True)], doc='TypeVar(identifier name, expr? bound)')
 
 
 class ParamSpec(type_param):
@@ -6329,7 +6422,7 @@ class ParamSpec(type_param):
         _name = check_identifier(space, w_name)
         return ParamSpec(_name, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ParamSpec', 'type_param', ['name'], default_none_fields=[], doc='ParamSpec(identifier name)')
+State.ast_type('ParamSpec', 'type_param', ['name'], default_none_fields=[], field_types=[('name', 'identifier', False, False)], doc='ParamSpec(identifier name)')
 
 
 class TypeVarTuple(type_param):
@@ -6385,7 +6478,7 @@ class TypeVarTuple(type_param):
         _name = check_identifier(space, w_name)
         return TypeVarTuple(_name, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TypeVarTuple', 'type_param', ['name'], default_none_fields=[], doc='TypeVarTuple(identifier name)')
+State.ast_type('TypeVarTuple', 'type_param', ['name'], default_none_fields=[], field_types=[('name', 'identifier', False, False)], doc='TypeVarTuple(identifier name)')
 
 
 class ASTVisitor(object):

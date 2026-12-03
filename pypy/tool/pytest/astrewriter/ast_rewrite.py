@@ -68,7 +68,7 @@ def set_location(node, lineno, col_offset):
     return node
 
 FIELDS = {name: (fields1 or []) + (fields2 or [])
-        for (name, base, fields1, fields2, _, _) in ast.State.AST_TYPES}
+        for (name, base, fields1, fields2, _, _, _) in ast.State.AST_TYPES}
 
 def iter_fields(node):
     fields = FIELDS[type(node).__name__]

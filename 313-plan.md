@@ -37,6 +37,9 @@ are deliberately out of scope.
   original 3.14 exploration line as `3e7da2aab0`, `f364a80a59`,
   `6220ccfd46`, `0f5240d801`, and `837dad629e`; the implementation trees on
   `py3.13` and the exploration line match.
+- PC-06 is complete: generated AST classes expose CPython 3.13 field metadata
+  and default semantics, with warning-based compatibility for incomplete or
+  arbitrary construction and matching `ast.dump(show_empty=...)` behavior.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.
