@@ -2622,6 +2622,59 @@ class TestCompilerRevDB(BaseTestCompiler):
 
 class AppTestCompiler:
 
+    def test_clean_docstrings(self):
+        cases = [
+            (' An\n  indented\n   docstring.',
+             'An\nindented\n docstring.'),
+            (' An \n   \n  indented \n   docstring. ',
+             'An \n \nindented \n docstring. '),
+            ('doc\0string\n\n  second\0line\n  third\0line\0',
+             'doc\0string\n\nsecond\0line\nthird\0line\0'),
+            ('   ', ''),
+            ('\n\n\n  first paragraph\n\n   second paragraph\n\n',
+             '\n\n\nfirst paragraph\n\n second paragraph\n\n'),
+            ('   \n \n  \n   ', '\n \n  \n   '),
+            (' first\n\tsecond\n\tthird', 'first\nsecond\nthird'),
+        ]
+        for original, expected in cases:
+            source = (
+                repr(original) + '\n'
+                'def function():\n    ' + repr(original) + '\n'
+                'async def async_function():\n    ' + repr(original) + '\n'
+                'class Class:\n    ' + repr(original) + '\n'
+            )
+            for optimize in (0, 1):
+                namespace = {}
+                exec(compile(source, '<docstring>', 'exec',
+                             optimize=optimize), namespace)
+                assert namespace['__doc__'] == expected
+                assert namespace['function'].__doc__ == expected
+                assert namespace['async_function'].__doc__ == expected
+                assert namespace['Class'].__doc__ == expected
+                assert namespace['function'].__code__.co_consts[0] == expected
+                assert (namespace['async_function'].__code__.co_consts[0] ==
+                        expected)
+
+            namespace = {}
+            exec(compile(source, '<docstring>', 'exec', optimize=2), namespace)
+            assert '__doc__' not in namespace
+            assert namespace['function'].__doc__ is None
+            assert namespace['async_function'].__doc__ is None
+            assert namespace['Class'].__doc__ is None
+
+    def test_clean_only_docstrings(self):
+        namespace = {}
+        exec('''
+def function():
+    42
+    "  ordinary\\n    string"
+class Class:
+    42
+    "  ordinary\\n    string"
+''', namespace)
+        assert namespace['function'].__doc__ is None
+        assert namespace['Class'].__doc__ is None
+
     def test_docstring_not_loaded(self):
         import io, dis, sys
         ns = {}

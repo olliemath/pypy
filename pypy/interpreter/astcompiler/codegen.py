@@ -463,6 +463,29 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
                 return expr_value
         return None
 
+    def clean_docstring(self, doc_expr):
+        w_doc = self.space.call_method(doc_expr.value, 'expandtabs')
+        doc = self.space.text_w(w_doc)
+        lines = doc.split('\n')
+        lines[0] = lines[0].lstrip(' ')
+
+        margin = -1
+        for line in lines[1:]:
+            content = line.lstrip(' ')
+            if content:
+                indent = len(line) - len(content)
+                if margin < 0 or indent < margin:
+                    margin = indent
+
+        if margin > 0:
+            for index in range(1, len(lines)):
+                line = lines[index]
+                indent = 0
+                while indent < len(line) and indent < margin and line[indent] == ' ':
+                    indent += 1
+                lines[index] = line[indent:]
+        return self.space.newtext('\n'.join(lines))
+
     def ensure_docstring_constant(self, body):
         # If there's a docstring, store it as the first constant.
         if body:
@@ -470,7 +493,7 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
         else:
             doc_expr = None
         if doc_expr is not None:
-            self.add_const(doc_expr.value)
+            self.add_const(self.clean_docstring(doc_expr))
             self.scope.doc_removable = True
             return True
         else:
@@ -491,9 +514,9 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
             doc_expr = self.possible_docstring(body[0])
             if doc_expr is not None:
                 start = 1
-                doc_expr.walkabout(self)
                 if doc_expr.lineno > 0:
                     self.update_position(doc_expr)
+                self.load_const(self.clean_docstring(doc_expr))
                 self.name_op("__doc__", ast.Store, doc_expr)
                 self.scope.doc_removable = True
             self._visit_body(body, start)
