@@ -1,5 +1,7 @@
 import marshal
 import sys
+import io
+import pytest
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +223,49 @@ def test_code_object():
                 assert list(getattr(code2, attr_name)()) == list(getattr(foo.__code__, attr_name)())
             else:
                 assert getattr(code2, attr_name) == getattr(foo.__code__, attr_name)
+
+def test_code_objects_can_be_disallowed():
+    code = test_code_object.__code__
+    data = {'a': [({code, 0},)]}
+    ordinary = {'a': [({0},)]}
+
+    dumped = marshal.dumps(ordinary, allow_code=False)
+    assert marshal.loads(dumped, allow_code=False) == ordinary
+
+    file = io.BytesIO()
+    marshal.dump(ordinary, file, allow_code=False)
+    file.seek(0)
+    assert marshal.load(file, allow_code=False) == ordinary
+
+    code_dump = marshal.dumps(data, allow_code=True)
+    assert marshal.loads(code_dump, allow_code=True) == data
+    assert marshal.dumps(code, allow_code=True) == marshal.dumps(code)
+
+    with pytest.raises(ValueError) as excinfo:
+        marshal.dumps(data, allow_code=False)
+    assert str(excinfo.value) == "marshalling code objects is disallowed"
+
+    with pytest.raises(ValueError) as excinfo:
+        marshal.loads(code_dump, allow_code=False)
+    assert str(excinfo.value) == "unmarshalling code objects is disallowed"
+
+    with pytest.raises(ValueError):
+        marshal.dump(data, io.BytesIO(), allow_code=False)
+    with pytest.raises(ValueError):
+        marshal.load(io.BytesIO(code_dump), allow_code=False)
+
+def test_allow_code_is_keyword_only():
+    code = test_code_object.__code__
+    dump = marshal.dumps(code)
+
+    with pytest.raises(TypeError):
+        marshal.dumps(code, marshal.version, False)
+    with pytest.raises(TypeError):
+        marshal.loads(dump, False)
+    with pytest.raises(TypeError):
+        marshal.dump(code, io.BytesIO(), marshal.version, False)
+    with pytest.raises(TypeError):
+        marshal.load(io.BytesIO(dump), False)
 
 def test_code_positions():
     def foo(a, b):

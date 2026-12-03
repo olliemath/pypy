@@ -379,6 +379,8 @@ def unmarshal_NULL(self, u, tc):
 
 @marshaller(PyCode)
 def marshal_pycode(space, w_pycode, m):
+    if not m.allow_code:
+        m.raise_exc("marshalling code objects is disallowed")
     typecode = write_ref(TYPE_CODE, w_pycode, m)
     if typecode == FLAG_DONE:
         return
@@ -425,6 +427,8 @@ def _unmarshal_tuple_w(u):
 
 @unmarshaller(TYPE_CODE, save_ref=True)
 def unmarshal_pycode(space, u, tc):
+    if not u.allow_code:
+        u.raise_exc("unmarshalling code objects is disallowed")
     w_codeobj = objectmodel.instantiate(PyCode)
     u.save_ref(tc, w_codeobj)
     argcount    = u.get_int()

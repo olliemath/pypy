@@ -22,40 +22,46 @@ from pypy.objspace.std.marshal_impl import marshal, _unmarshallers_unroll, FLAG_
 Py_MARSHAL_VERSION = 4
 
 
-@unwrap_spec(version=int)
-def dump(space, w_data, w_f, version=Py_MARSHAL_VERSION):
+@unwrap_spec(version=int, allow_code=bool)
+def dump(space, w_data, w_f, version=Py_MARSHAL_VERSION,
+         __kwonly__=None, allow_code=True):
     """Write the 'data' object into the open file 'f'."""
     # same implementation as CPython 3.x.
-    w_string = dumps(space, w_data, version)
+    w_string = dumps(space, w_data, version, allow_code=allow_code)
     space.call_method(w_f, 'write', w_string)
 
-@unwrap_spec(version=int)
-def dumps(space, w_data, version=Py_MARSHAL_VERSION):
+@unwrap_spec(version=int, allow_code=bool)
+def dumps(space, w_data, version=Py_MARSHAL_VERSION,
+          __kwonly__=None, allow_code=True):
     """Return the string that would have been written to a file
 by dump(data, file)."""
     space.audit("marshal.dumps", [w_data, space.newint(version)])
-    m = StringMarshaller(space, version)
+    m = StringMarshaller(space, version, allow_code)
     m.dump_w_obj(w_data)
     return space.newbytes(m.get_value())
 
-def load(space, w_f):
+@unwrap_spec(allow_code=bool)
+def load(space, w_f, __kwonly__=None, allow_code=True):
     """Read one value from the file 'f' and return it."""
     space.audit("marshal.load", [])
     reader = FileReader(space, w_f)
     try:
-        u = Unmarshaller(space, reader)
+        u = Unmarshaller(space, reader, allow_code)
         return u.load_w_obj()
     finally:
         reader.finished()
 
-def loads(space, w_str):
+@unwrap_spec(allow_code=bool)
+def loads(space, w_str, __kwonly__=None, allow_code=True):
     """Convert a string back to a value.  Extra characters in the string are
 ignored."""
     space.audit("marshal.loads", [w_str])
-    return _loads(space, w_str)
+    return _loads(space, w_str, allow_code=allow_code)
 
-def _loads(space, w_str, hidden_applevel=False):
-    u = StringUnmarshaller(space, w_str, hidden_applevel=hidden_applevel)
+def _loads(space, w_str, hidden_applevel=False, allow_code=True):
+    u = StringUnmarshaller(
+        space, w_str, hidden_applevel=hidden_applevel,
+        allow_code=allow_code)
     try:
         obj = u.load_w_obj()
     finally:
@@ -132,11 +138,12 @@ class Marshaller(_Base):
     put_tuple_w(TYPE, tuple_w)  puts tuple_w, an unwrapped list of wrapped objects
     """
 
-    def __init__(self, space, writer, version):
+    def __init__(self, space, writer, version, allow_code=True):
         self.space = space
         ## self.put = putfunc
         self.writer = writer
         self.version = version
+        self.allow_code = allow_code
         self.all_refs = {}
         # all_refs = {w_obj: index} for all w_obj that are of a
         # "reasonably sharable" type.  CPython checks the refcount of
@@ -234,8 +241,8 @@ class Marshaller(_Base):
 
 
 class StringMarshaller(Marshaller):
-    def __init__(self, space, version):
-        Marshaller.__init__(self, space, None, version)
+    def __init__(self, space, version, allow_code=True):
+        Marshaller.__init__(self, space, None, version, allow_code)
         self.buflis = [chr(0)] * 128
         self.bufpos = 0
 
@@ -319,10 +326,11 @@ def invalid_typecode(space, u, tc):
 class Unmarshaller(_Base):
     hidden_applevel = False
 
-    def __init__(self, space, reader):
+    def __init__(self, space, reader, allow_code=True):
         self.space = space
         self.reader = reader
         self.refs_w = []
+        self.allow_code = allow_code
 
     def get(self, n):
         assert n >= 0
@@ -454,8 +462,8 @@ class Unmarshaller(_Base):
 
 class StringUnmarshaller(Unmarshaller):
     # Unmarshaller with inlined buffer string
-    def __init__(self, space, w_str, hidden_applevel=False):
-        Unmarshaller.__init__(self, space, None)
+    def __init__(self, space, w_str, hidden_applevel=False, allow_code=True):
+        Unmarshaller.__init__(self, space, None, allow_code)
         self.view = space.buffer_w(w_str, space.BUF_SIMPLE)
         self.buf = self.view.as_readbuf()
         self.bufpos = 0

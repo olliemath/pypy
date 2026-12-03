@@ -47,6 +47,10 @@ are deliberately out of scope.
   sorted `__static_attributes__`, and updating `__module__` invalidates stale
   first-line metadata. PyPy does not yet consume static attributes as an
   object-storage optimization.
+- PC-10 is complete: marshal dump/load APIs propagate keyword-only
+  `allow_code` through recursive streams and reject nested code objects when
+  requested, while all internal callers retain the default code-enabled path.
+  PC-09 remains intentionally deferred as the final high-complexity PC item.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.
