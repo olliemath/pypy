@@ -1,0 +1,154 @@
+# PyPy 3.13 compatibility inventory
+
+This is the Phase 1 work queue for the CPython 3.12 to 3.13 port.  The pinned target is CPython `v3.13.18`
+(`0d4bd512fc429e3d4eacdd113c975e161f21644d`).  The inherited implementation
+is CPython 3.12.15-compatible code at tag `v3.12.15`
+(`f9e83c56c657be0a74ede2b5c523de4f9191d117`).
+
+The source of truth for a row is the named CPython "What's New" section and
+the CPython files at the pinned tag.  References should not be silently
+advanced to a later CPython release.
+
+## Scope and audit method
+
+The complete source delta was obtained with:
+
+```console
+git diff v3.12.15 v3.13.18 -- \
+    Grammar Parser Python.asdl Python Objects Include Modules Lib Tools Misc
+```
+
+The audit contains 2 changed Grammar files, 26 Parser files, 113 Python files,
+113 Objects files, 224 Include files, 423 Modules files, 1,308 Lib files,
+190 Tools files, and 103 Misc files.  The large Lib and test count does not
+constitute independent work for each changed line: module rows below aggregate
+the behavior that must survive the reviewed standard-library import.  Native
+CPython internals that do not have observable Python, C-API, or build-contract
+equivalents are recorded separately as not applicable.
+
+An owner is a named workstream role, not yet a claim that a maintainer has
+accepted the work:
+
+| Owner | Responsibility |
+| --- | --- |
+| parser/compiler | tokenizer, PEG grammar, ASDL, symbol table, compiler, bytecode and import/marshal metadata |
+| runtime | frames, functions, descriptors, exceptions, builtins and core object-space semantics |
+| object-space | numeric, container, buffer, string, singleton and protocol implementations |
+| stdlib | vendored `Lib/` integration, PyPy adaptations and CPython test reconciliation |
+| C-API | headers, symbols, layouts, `_testcapi`, `cpyext` and extension compatibility |
+| platform/tooling | command line, dependencies, test tooling and non-language build contracts |
+| governance | decisions, exceptions, compatibility reporting and dependency coordination |
+
+Compatibility status uses `test-only`, `implemented`, `blocked`, `intentional
+divergence`, or `CPython-specific/not applicable`.  Phase 1 rows start as
+`test-only`: the expected behavior is inventoried, but implementation and the
+permanent test are still pending.  A row moves to `implemented` only after
+its listed test is executable on PyPy.  `blocked` requires a named dependency;
+the other terminal states require review notes.
+
+## Parser, compiler, code and import
+
+| ID | Complexity | Origin / workstream | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PC-01 | medium | 3.13 `locals()` snapshots and implicit `exec`/`eval` namespaces (PEP 667) | implemented | parser/compiler + runtime | 3.13 `whatsnew313-locals-semantics`; `Python/bltinmodule.c`, `Python/frame.c` | `pypy/interpreter/pyframe.py`, `pypy/interpreter/pyopcode.py`, builtin and interpreter tests | Focused tests pass for optimized-scope snapshot identity/content, mutations, comprehensions, module/class mappings and implicit namespace isolation; live `f_locals` proxy work belongs to RT-01 |
+| PC-02 | low | 3.13 docstring whitespace normalization | implemented | parser/compiler | 3.13 "Other Language Changes"; `Python/compile.c`, `Python/codegen.c` | `pypy/interpreter/astcompiler/codegen.py`, `astcompiler/test/` | CPython 3.13 edge cases pass for module, class, sync/async function `__doc__`, function constants, optimize=2 removal and non-docstring literals |
+| PC-03 | medium | 3.13 annotation-scope lambdas and comprehensions | implemented | parser/compiler | 3.13 "Other Language Changes"; `Python/symtable.c`, `Python/codegen.c` | `pypy/interpreter/astcompiler/symtable.py`, codegen, tests | CPython 3.13 cases pass for nested lambdas and all comprehension forms in class aliases, generic bases and bounds, while class/global and type-parameter closure resolution remain distinct |
+| PC-04 | low | 3.13 relative `__future__` imports no longer activate futures | implemented | parser/compiler | 3.13 "Other Language Changes"; `Python/compile.c`, `Parser/` | `pypy/interpreter/pyparser/future.py`, parser/astcompiler tests | Existing `level == 0` behavior is pinned for one/multi-dot imports, annotations, unknown features, runtime imports and misplaced later absolute future statements |
+| PC-05 | low | 3.13 `global` declaration in `except` with use in `else` | implemented | parser/compiler | 3.13 "Other Language Changes"; `Python/symtable.c` | `pypy/interpreter/astcompiler/symtable.py`, `test_symtable.py` | Existing symbol analysis is pinned for `except` and `except*`, including global reads in `else` and rejection when the global name is the handler target |
+| PC-06 | medium | 3.13 strict `ast.AST` construction and `_field_types` opt-in | test-only | runtime | 3.13 `ast`; `Parser/Python.asdl`, `Python/Python-ast.c`, `Lib/ast.py` | `pypy/interpreter/astcompiler/tools/Python.asdl`, `pypy/module/_ast/`, `lib-python/3/ast.py` | Port `test_ast` constructor defaults, warnings, subclasses and unknown keywords |
+| PC-07 | medium | 3.13 `ast.parse` / `compile` optimized-AST support | test-only | parser/compiler | 3.13 `ast`, `compile`; `Python/compile.c`, `Parser/asdl_c.py` | astcompiler and `pypy/module/__builtin__/test/apptest_compile.py` | Compare `PyCF_OPTIMIZED_AST` results for folds and explicitly requested optimization levels |
+| PC-08 | medium | 3.13 class metadata `__static_attributes__` / `__firstlineno__` | test-only | parser/compiler + runtime | 3.13 "Other Language Changes"; `Python/compile.c`, `Objects/typeobject.c` | astcompiler/codegen and type creation paths in `pypy/interpreter/typedef.py` | Port simple inheritance, slots, empty class and `self.x` access cases |
+| PC-09 | high | 3.13 public opcode / disassembly contract | test-only | parser/compiler + stdlib | 3.13 `dis`, "CPython Bytecode Changes"; `Lib/opcode.py`, `Lib/dis.py` | `pypy/interpreter/pyopcode.py`, `lib-python/3/opcode.py`, `lib-python/3/dis.py` | Match observable logical labels, cache metadata and jump behavior; retain PyPy specialization differences |
+| PC-10 | medium | 3.13 executable code support in `marshal(..., allow_code=False)` | test-only | parser/compiler | 3.13 `marshal`; `Python/marshal.c`, `Lib/test/test_marshal.py` | `pypy/interpreter/pycode.py`, marshal module/tests and import consumers | Verify both dump and load reject code while retaining ordinary object support |
+
+## Interpreter runtime, object space and builtins
+
+| ID | Complexity | Origin / workstream | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| RT-01 | high | 3.13 live `frame.f_locals` proxy and synchronization semantics (PEP 667) | test-only | runtime | 3.13 `whatsnew313-locals-semantics`; `Objects/frameobject.c`, `Python/ceval.c` | `pypy/interpreter/pyframe.py`, execution context, frame/type tests | Differential matrix of proxy mapping protocol, writes, deletes, closures, tracing and suspended frames; snapshot semantics are covered by PC-01 |
+| RT-02 | high | 3.13 finalization exception and affected thread/fork/subprocess calls | test-only | runtime + stdlib | 3.13 `PythonFinalizationError`; `Python/errors.c`, `Modules/_threadmodule.c` | exception definitions, `_thread`, `posix`, subprocess app tests | Exercise finalization callbacks and verify exception class and message/type behavior |
+| RT-03 | low | 3.13 `exec` and `eval` keyword globals/locals | test-only | runtime | 3.13 "Other Language Changes"; `Python/bltinmodule.c` | `pypy/module/__builtin__/`, app-level builtin tests | Port positional/keyword/duplicate argument cases for both builtins |
+| RT-04 | low | 3.13 `property.__name__` and class metadata runtime access | test-only | runtime | 3.13 "Other Language Changes"; `Objects/descrobject.c` | descriptor code and `pypy/objspace/descroperation.py` tests | Verify construction, class access, subclassing, assignment and introspection |
+| RT-05 | medium | 3.13 frame clearing, chained classmethod removal and descriptor behavior | test-only | runtime | 3.13 removals; `Objects/frameobject.c`, `Objects/funcobject.c` | `pypy/interpreter/pyframe.py`, classmethod/descriptor implementation | Compare suspended/executing `frame.clear()` and chained classmethod/property failures |
+| RT-06 | medium | 3.13 I/O finalizer unraisable errors and file-descriptor bool warnings | test-only | runtime | 3.13 `io` and "Other Language Changes"; `_io`, `Modules/posixmodule.c` | `_io`, posix/fd validation and unraisablehook paths | Port failure injection for `close()`, warning category and representative fd-taking APIs |
+| RT-07 | low | 3.13 `_thread` main-interpreter introspection contract | test-only | runtime + stdlib | 3.13 porting notes; `Modules/_threadmodule.c`, `Lib/threading.py` | thread module and `lib-python/3/threading.py` | Confirm `_is_main_interpreter` and threading initialization on the main and worker threads |
+| RT-22 | low | CPython 3.13 free-threaded and JIT execution engines | CPython-specific/not applicable | runtime | 3.13 PEP 703/744; 3.13 free-threaded and JIT changes | no direct source port; expose only compatible observable APIs where retained above | Record as an implementation-specific divergence; do not copy CPython VM internals into PyPy |
+| RT-24 | high | 3.13 interactive shell, color and history | test-only | runtime + tooling | 3.13 better interactive interpreter; `Lib/_pyrepl/` and `Lib/_colorize.py` | `lib_pypy/pyrepl/`, interpreter startup, traceback and terminal output | Compare multiline history, `help`/quit commands, paste mode and color controls on a terminal fixture |
+
+## Standard library, removals and test integration
+
+Phase 4 will import an exact CPython 3.13 `Lib/` vendor line and restore PyPy
+adaptations.  The rows here prevent that vendor operation from substituting
+for behavior review.
+
+| ID | Complexity | Origin / module family | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SL-01 | medium | 3.13 new `dbm.sqlite3`, default dbm backend and clear methods | test-only | stdlib | 3.13 `dbm`; `Lib/dbm/` | `lib-python/3/dbm/`, sqlite optional dependency tests | Port CPython dbm suite with backend selection, transactions, clear and unavailable-sqlite cases |
+| SL-02 | medium | 3.13 new APIs in `argparse`, `base64`, `copy`, `glob`, `ipaddress`, `math`, `statistics` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/*.py` | corresponding `lib-python/3` files and tests | Port each named new API and direct edge-case tests; include `copy.replace` object protocols |
+| SL-03 | medium | 3.13 `array('w')`, `MutableSequence` behavior and `re` naming | test-only | stdlib + runtime | 3.13 `array`, `re`; `Modules/arraymodule.c`, `Lib/re/` | array module, stdlib `re`, `test_array` / `test_re` | Port type-code, clear/registration and `PatternError` compatibility tests |
+| SL-04 | high | 3.13 asyncio queue shutdown, server close, TaskGroup cancellation and task-factory behavior | test-only | stdlib | 3.13 `asyncio`; `Lib/asyncio/`, `Lib/test/test_asyncio/` | `lib-python/3/asyncio/` and matching tests | Port the 3.13 regression groups, with race-focused tests and platform-aware skips |
+| SL-05 | medium | 3.13 email safety, enum public `EnumDict`, fractions formatting | test-only | stdlib | 3.13 module sections; `Lib/email`, `enum.py`, `fractions.py` | matching stdlib modules/tests | Run focused CPython suites for generated-header validation, strict addresses and Enum/Fraction protocols |
+| SL-06 | medium | 3.13 importlib resource directory access and deprecation contract | test-only | stdlib | 3.13 `importlib`; `Lib/importlib/resources/` | `lib-python/3/importlib/resources/`, tests | Port `Traversable`, positional path components, encoding/errors signatures and warnings |
+| SL-07 | high | 3.13 `marshal`, `mimetypes`, `mmap`, `pathlib`, `queue`, `random`, `shutil` changes | test-only | stdlib + runtime | 3.13 improved modules; corresponding `Lib/` and `Modules/` files | stdlib files plus native mmap/path/process support | Run module suites with Windows/POSIX conditional tests for trackfd, symlinks and worker selection |
+| SL-08 | high | 3.13 `os`, `os.path`, `subprocess`, timerfd and process CPU count | test-only | runtime + stdlib | 3.13 `os`, `os.path`, `concurrent.futures`, `multiprocessing`, `subprocess`; `Modules/posixmodule.c` | posix module, `lib-python/3/os.py`, process/thread pool modules | Port Linux timerfd/process_cpu_count tests and platform-specific Windows path/process cases |
+| SL-09 | high | 3.13 `sqlite3`, `ssl`, compression/archive metadata and ZIP64 | test-only | stdlib + platform/tooling | 3.13 module sections; `Modules/_sqlite`, `_ssl`, `_zipimport`, `Lib/zipfile.py` | corresponding modules in `pypy/module/` and `lib-python/3` | Run archive/compression, verify-flags, ResourceWarning and ZIP64 focused tests with native dependencies |
+| SL-10 | high | 3.13 `typing` PEP 696/702/705/742, import performance and typing removals | test-only | stdlib | 3.13 typing features/removals; `Lib/typing.py`, `Lib/warnings.py` | `lib-python/3/typing.py`, warnings and tests | Port ReadOnly/TypeIs/default type-parameter/deprecated-decorator and removed namespace cases |
+| SL-11 | medium | 3.13 PEP 594 and other stdlib removals | test-only | stdlib + governance | 3.13 "Removed Modules And APIs"; `Lib/`, `Modules/` | `lib-python/3`, `pypy/module/`, `lib_pypy/` | Inventory each removed module/API, record intentional PyPy retention or remove at import, and test `ModuleNotFoundError`/AttributeError |
+| SL-12 | high | 3.13 build/import removals and dependency shifts | test-only | platform/tooling + stdlib | 3.13 "Build Changes" and removals; `configure`, `Modules/Setup`, `pybuilddir.txt` | PyPy translation config, CFFI modules and external dependency build scripts | Record which CPython-only dependency changes affect PyPy and smoke-test relevant optional modules |
+| SL-27 | high | PyPy adaptation preservation during stdlib import | test-only | stdlib + governance | `lib-python/stdlib-upgrade.txt` and local history; CPython 3.13 `Lib/test` | `lib-python/3`, `lib_pypy/`, `lib-python/stdlib-version.txt` | Produce pre/post adaptation diff, resolve every lost hunk, and record test pass/fail/skip deltas by module |
+| SL-28 | high | CPython regression test reconciliation | test-only | stdlib + governance | 3.13 `Lib/test`; 830 files changed or added in the pinned delta | `lib-python/3/test/`, local object/module/app tests | Categorize each failure as PyPy defect, CPython-only internals, platform, dependency, flaky, or accepted divergence |
+| SL-29 | medium | Remaining 3.13 module deltas: `compileall`, `configparser`, `ctypes`, `doctest`, `itertools`, `pdb`, `site`, `tempfile`, `time`, `tkinter`, `traceback`, `types`, `unicodedata`, `venv`, `warnings` and `zipimport` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/` and native `Modules/` source/tests | matching `lib-python/3` and native modules | Port the documented worker selection, unnamed sections, alignment, color/skip reporting, strict batching, debugger, file/ZIP, locale, deprecation and error-reporting cases |
+
+## C API, ABI and extension compatibility
+
+| ID | Complexity | Origin / workstream | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CA-01 | medium | 3.13 `PyTime` public C API | test-only | C-API | 3.13 "New C API"; `Include/cpython/pytime.h` | `pypy/module/cpyext/include/pytime.h`, `src/pytime.c`, API exports/tests | Port `_testcapi` symbol, clock, range and rounding cases |
+| CA-02 | high | 3.13 monitoring and `PyMutex` APIs | test-only | C-API + runtime | 3.13 PEP 669/PyMonitoring/PyMutex sections; `Include/monitoring.h`, `Include/cpython/pyhash.h` | cpyext API/header/export definitions and interpreter event hooks | Compile symbol probes, then verify event identity/order and lock blocking/error semantics |
+| CA-03 | high | 3.13 strong-reference and optional-item/attribute APIs | test-only | C-API | 3.13 dict/mapping/object APIs; `Include/cpython/*.h` | cpyext collection/object/frame modules and tests | Exercise present/missing/error values, reference ownership, NULL and exception state |
+| CA-04 | high | 3.13 constants, finalization, list, int, module, hash and audit APIs | test-only | C-API | 3.13 "New C API"; matching `Include/` and `Objects/` implementations | cpyext API implementations, headers and focused C tests | One compile-and-behavior extension test per symbol family, including reference ownership and overflow |
+| CA-05 | high | 3.13 managed dict, ref tracer, thread-state and type-name APIs | test-only | C-API | 3.13 new C API; `Include/internal`, `Objects/typeobject.c` | cpyext type/frame/refcount/thread APIs | Validate traverse/clear callbacks, get/clear tracer behavior, NULL thread state and qualified names |
+| CA-06 | high | 3.13 argument parsing, keyword constness, Unicode name formats and hash/error behavior | test-only | C-API | 3.13 "Changed C APIs"; `Python/getargs.c`, Unicode/object headers | cpyext getargs, string/object and type API | Port C/C++ compile checks and `%T/%N`, borrowed error, non-ASCII keyword cases |
+| CA-07 | medium | 3.13 removed/deprecated C APIs and limited API promotion | test-only | C-API + governance | 3.13 removed/deprecated/limited C API sections; `Misc/NEWS.d/3.13.0*` | public/private headers, exports and compatibility stubs | Classify retained compatibility shims versus removals; compile Limited API examples |
+| CA-08 | high | 3.13 PEP 667 frame C APIs and locals reference semantics | test-only | C-API + runtime | 3.13 PEP 667 C porting notes; `Include/cpython/frameobject.h` | cpyext frameobject and `pypy/interpreter/pyframe.py` | Compare borrowed/strong refs, snapshot versus proxy and mutation/write-through behavior |
+| CA-17 | medium | Header ABI/version metadata | test-only | C-API | 3.13 `patchlevel.h`, `pyport.h` and ABI data | `pypy/module/cpyext/include/`, `pypy/module/sys/version.py`, package config | Compile version probes, inspect ABI suffixes and validate advertised 3.13.18 values |
+
+## Command-line, platform, build and governance
+
+| ID | Complexity | Origin / workstream | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PT-01 | medium | 3.13 environment/CLI additions: frozen modules, perf JIT, history, CPU count | test-only | platform/tooling | 3.13 "Other Language Changes"; `Modules/main.c`, Python configuration | entry point/configuration, `sys.flags`, environment handling | Differential option precedence, accepted values, help and observable flags; mark CPython perf implementation details |
+| PT-05 | low | CPython 3.13 mobile and WebAssembly platform tier changes | CPython-specific/not applicable | platform/tooling | 3.13 PEP 730/738 and 3.13 build changes | no automatic platform promise; existing PyPy platform matrix | Record unsupported/maintainer-dependent platforms rather than adopting CPython platform tiers |
+| PT-06 | low | CPython 3.13 build flags and release tooling changes | CPython-specific/not applicable | platform/tooling | 3.13 "Build Changes"; CPython `configure.ac`, release tooling | only dependencies that are shared by PyPy extensions/CFFI | Audit extension/native module requirements; do not copy CPython configure or release policy |
+| PT-07 | high | CPython-specific `_testcapi` internals and layout assumptions | test-only | C-API | 3.13 `Modules/_testcapimodule.c`, `Lib/test/test_capi/` | `lib_pypy/_testcapi*`, `extra_tests/`, CPython suite import | Make it compile, then annotate CPython-object-model assumptions instead of weakening behavior assertions |
+| PT-08 | low | Validation provenance and discrepancy reporting | test-only | governance | this plan's Phase 7 and all CPython `Lib/test` references above | `313-plan.md`, later compatibility report/check-in data | For each executed row record commit, command, host, counts, timeout/crash, skip category and owner |
+
+## Complexity triage
+
+Complexity is implementation/validation risk, independent of status.
+
+- **low:** localized, directly differential work with few dependencies.
+- **medium:** bounded work spanning several files or generated output.
+- **high:** cross-layer, ABI/layout, translation/runtime, native dependency, or
+  unresolved architectural work requiring a separate branch.
+
+Low items do not require a scope review before implementation. Medium and high
+items do. Medium work stays on `py3.13` only when independently reviewable and
+translation-risk bounded; high work uses a separate topic branch.
+
+Counts: **10 low**, **19 medium**, and **19 high**.
+
+## Exit gate review
+
+Phase 1 is complete when every planned CPython 3.13 workstream has a row in this
+document with:
+
+1. a 3.13 CPython reference and pinned source area;
+2. an owner role;
+3. a concrete permanent-test plan;
+4. an expected PyPy source or integration location; and
+5. an initial compatibility status with a rule for changing it.
+
+The matrix explicitly includes PEP 667, compiler/AST and bytecode changes, 3.13 runtime behavior, all improved and removed standard-library families, C API additions and removals, platform dependencies, and CPython-only implementation details that PyPy must not copy.  This is the 3.13 handoff inventory for Phases 2 through 6;
+execution evidence and compatibility counts remain the later phase exit
+criteria.
