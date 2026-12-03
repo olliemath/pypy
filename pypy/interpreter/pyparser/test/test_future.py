@@ -47,6 +47,15 @@ def test_from():
     f = run(s, (1, 24))
     assert f == 0
 
+def test_relative_from():
+    for prefix in ('.', '...'):
+        source = 'from %s__future__ import barry_as_FLUFL, not_a_feature\n' % prefix
+        assert run(source) == 0
+
+def test_relative_from_stops_future_chain():
+    source = 'from .__future__ import spam\nfrom __future__ import with_statement\n'
+    assert run(source) == 0
+
 def test_froms():
     s = 'from  __future__ import division, generators, with_statement\n'
     f = run(s, (1, 24))
