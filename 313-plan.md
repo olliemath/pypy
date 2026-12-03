@@ -33,7 +33,10 @@ are deliberately out of scope.
 - Initial 3.13 implementation items PC-01 through PC-05 are complete and are
   maintained on `py3.13`: PEP 667 snapshots, docstring normalization, PEP 695
   annotation-scope nesting, relative `__future__` semantics, and global
-  declarations in exception handlers.
+  declarations in exception handlers. They were cherry-picked from the
+  original 3.14 exploration line as `3e7da2aab0`, `f364a80a59`,
+  `6220ccfd46`, `0f5240d801`, and `837dad629e`; the implementation trees on
+  `py3.13` and the exploration line match.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.
