@@ -53,6 +53,106 @@ def test_nonlocal_class_nesting_bug():
         return var
     assert foo() == 1
 
+def test_class_static_attributes():
+    class C:
+        def f(self):
+            self.b = self.a = 1
+            self.a = 2
+            self.read
+            self.mapping[0]
+
+        def g(self, obj):
+            self.c = 3
+
+            def nested(self):
+                self.d = 4
+
+            obj.self = 5
+
+        def augmented(self):
+            self.not_recorded += 1
+
+    assert C.__static_attributes__ == ('a', 'b', 'c', 'd')
+
+    class Child(C):
+        def child(self):
+            self.child = 1
+
+    assert Child.__static_attributes__ == ('child',)
+
+    class Generic[T]:
+        def generic_method(self):
+            self.generic = 1
+
+    assert Generic.__static_attributes__ == ('generic',)
+
+def test_class_static_attributes_stop_at_nested_class():
+    class Outer:
+        def outer_method(self):
+            self.outer = 1
+
+        class Inner:
+            def inner_method(self):
+                self.inner = 1
+
+    assert Outer.__static_attributes__ == ('outer',)
+    assert Outer.Inner.__static_attributes__ == ('inner',)
+
+def test_class_static_attributes_override_namespace_value():
+    class C:
+        __static_attributes__ = ('manual',)
+
+        def f(self):
+            self.real = 1
+
+    assert C.__static_attributes__ == ('real',)
+
+def test_class_firstlineno_metadata():
+    namespace = {}
+    exec("""
+class Plain:
+    pass
+""", namespace)
+    assert namespace['Plain'].__firstlineno__ == 2
+
+    namespace = {}
+    exec("""
+def deco(cls):
+    return cls
+@deco
+class Decorated:
+    pass
+""", namespace)
+    assert namespace['Decorated'].__firstlineno__ == 5
+
+    class Overridden:
+        __firstlineno__ = 99
+    assert Overridden.__firstlineno__ == 99
+
+def test_type_firstlineno_module_assignment():
+    A = type('A', (), {'__firstlineno__': 42})
+    assert A.__dict__['__firstlineno__'] == 42
+    A.__module__ = 'testmodule'
+    assert '__firstlineno__' not in A.__dict__
+    A.__firstlineno__ = 43
+    assert A.__dict__['__firstlineno__'] == 43
+
+def test_class_metadata_visible_to_metaclass():
+    seen = []
+
+    class Meta(type):
+        def __new__(metaclass, name, bases, namespace):
+            seen.extend(namespace)
+            return type.__new__(metaclass, name, bases, namespace)
+
+    class C(metaclass=Meta):
+        value = 1
+
+    assert seen == [
+        '__module__', '__qualname__', '__firstlineno__',
+        'value', '__static_attributes__',
+    ]
+
 
 def test_if_call_or_call_bug():
     # used to crash the compiler
@@ -200,7 +300,7 @@ def expr_lines(x):
         "abc"
 x = [c for c in expr_lines.__code__.co_consts[1].co_lnotab]
 """, ns)
-    assert ns['x'] == [8, 1]
+    assert ns['x'] == [12, 1]
 
 
 def test_lineno_funcdef():

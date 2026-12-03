@@ -43,6 +43,10 @@ are deliberately out of scope.
 - PC-07 is complete: `ast.PyCF_OPTIMIZED_AST` and `ast.parse(optimize=...)`
   route both source and AST-object inputs through PyPy's AST optimizer while
   preserving raw `PyCF_ONLY_AST` behavior.
+- PC-08 is complete: class statements expose `__firstlineno__` and
+  sorted `__static_attributes__`, and updating `__module__` invalidates stale
+  first-line metadata. PyPy does not yet consume static attributes as an
+  object-storage optimization.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.

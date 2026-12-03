@@ -279,8 +279,12 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
     """
 
     def __init__(self, space, name, tree, lineno, symbols, compile_info,
-                 qualname):
+                 qualname, static_attributes=None):
         self.scope = symbols.find_scope(tree)
+        if isinstance(tree, ast.ClassDef):
+            self.static_attributes = set()
+        else:
+            self.static_attributes = static_attributes
         assemble.PythonCodeMaker.__init__(self, space, name, lineno,
                                           self.scope, compile_info)
         self.symbols = symbols
@@ -309,8 +313,9 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
                 qualname = '%s.%s' % (self.qualname, name)
         else:
             qualname = name
-        generator = kind(self.space, name, node, lineno, self.symbols,
-                         self.compile_info, qualname)
+        generator = kind(
+            self.space, name, node, lineno, self.symbols,
+            self.compile_info, qualname, self.static_attributes)
         return generator.assemble(), qualname
 
     def push_frame_block(self, kind, block, end=None, datum=None):
@@ -2392,6 +2397,9 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
     def visit_Attribute(self, attr):
         names = self.names
         ctx = attr.ctx
+        if (ctx == ast.Store and self.static_attributes is not None and
+                isinstance(attr.value, ast.Name) and attr.value.id == 'self'):
+            self.static_attributes.add(attr.attr)
         attr.value.walkabout(self)
         attr_col = attr.end_col_offset - len(attr.attr)
         self.update_position((attr.end_lineno, attr.end_lineno, attr_col, attr.end_col_offset))
@@ -3443,9 +3451,18 @@ class ClassCodeGenerator(PythonCodeGenerator):
         w_qualname = self.space.newtext(self.qualname)
         self.load_const(w_qualname)
         self.name_op("__qualname__", ast.Store, None)
+        self.load_const(self.space.newint(cls.lineno))
+        self.name_op("__firstlineno__", ast.Store, None)
         self._maybe_setup_annotations()
         # compile the body proper
         self._handle_body(cls.body)
+
+        static_attributes_w = self.space.newtuple([
+            self.space.newtext(name)
+            for name in sorted(self.static_attributes)
+        ])
+        self.load_const(static_attributes_w)
+        self.name_op("__static_attributes__", ast.Store, None)
 
         self.no_position_info()
         # Store __classdictcell__ so type.__new__ can repoint the cell at the

@@ -1384,6 +1384,8 @@ def descr_get__module(space, w_type):
 
 def descr_set__module(space, w_type, w_value):
     w_type = _check(space, w_type)
+    if w_type.getdictvalue(space, '__firstlineno__') is not None:
+        w_type.deldictvalue(space, '__firstlineno__')
     w_type.setdictvalue(space, '__module__', w_value)
 
 def descr_get___abstractmethods__(space, w_type):

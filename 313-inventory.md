@@ -57,7 +57,7 @@ the other terminal states require review notes.
 | PC-05 | low | 3.13 `global` declaration in `except` with use in `else` | implemented | parser/compiler | 3.13 "Other Language Changes"; `Python/symtable.c` | `pypy/interpreter/astcompiler/symtable.py`, `test_symtable.py` | Existing symbol analysis is pinned for `except` and `except*`, including global reads in `else` and rejection when the global name is the handler target |
 | PC-06 | medium | 3.13 strict `ast.AST` construction and `_field_types` opt-in | implemented | runtime | 3.13 `ast`; `Parser/Python.asdl`, `Python/Python-ast.c`, `Lib/ast.py` | generated `pypy/interpreter/astcompiler/ast.py`, `asdl_py.py`, `_ast` tests, `lib-python/3/ast.py` | Native optional/list/context defaults, required and unknown-field warnings, custom subclass opt-in, `_field_types` metadata, `ast.dump(show_empty=...)`, and reproducible generation pass |
 | PC-07 | medium | 3.13 `ast.parse` / `compile` optimized-AST support | implemented | parser/compiler | 3.13 `ast`, `compile`; `Python/compile.c`, `Parser/asdl_c.py` | `lib-python/3/ast.py`, `_ast` flag export, compiler AST-only paths and optimizer | `PyCF_OPTIMIZED_AST` and `ast.parse(optimize=...)` optimize source and AST-object inputs while raw AST requests remain unchanged; `__debug__`, numeric/collection and percent-format folds are covered |
-| PC-08 | medium | 3.13 class metadata `__static_attributes__` / `__firstlineno__` | test-only | parser/compiler + runtime | 3.13 "Other Language Changes"; `Python/compile.c`, `Objects/typeobject.c` | astcompiler/codegen and type creation paths in `pypy/interpreter/typedef.py` | Port simple inheritance, slots, empty class and `self.x` access cases |
+| PC-08 | medium | 3.13 class metadata `__static_attributes__` / `__firstlineno__` | implemented | parser/compiler + runtime | 3.13 "Other Language Changes"; `Python/compile.c`, `Objects/typeobject.c` | `pypy/interpreter/astcompiler/codegen.py`, `pypy/objspace/std/typeobject.py`, class compiler/runtime tests | Class namespaces expose sorted, deduplicated static assignments and first-line metadata; nested scope boundaries, metaclasses, direct `type(...)`, and `__module__` invalidation pass |
 | PC-09 | high | 3.13 public opcode / disassembly contract | test-only | parser/compiler + stdlib | 3.13 `dis`, "CPython Bytecode Changes"; `Lib/opcode.py`, `Lib/dis.py` | `pypy/interpreter/pyopcode.py`, `lib-python/3/opcode.py`, `lib-python/3/dis.py` | Match observable logical labels, cache metadata and jump behavior; retain PyPy specialization differences |
 | PC-10 | medium | 3.13 executable code support in `marshal(..., allow_code=False)` | test-only | parser/compiler | 3.13 `marshal`; `Python/marshal.c`, `Lib/test/test_marshal.py` | `pypy/interpreter/pycode.py`, marshal module/tests and import consumers | Verify both dump and load reject code while retaining ordinary object support |
 
@@ -152,3 +152,13 @@ document with:
 The matrix explicitly includes PEP 667, compiler/AST and bytecode changes, 3.13 runtime behavior, all improved and removed standard-library families, C API additions and removals, platform dependencies, and CPython-only implementation details that PyPy must not copy.  This is the 3.13 handoff inventory for Phases 2 through 6;
 execution evidence and compatibility counts remain the later phase exit
 criteria.
+
+## Optional future optimization work
+
+This section is deliberately outside the 3.13 compatibility exit gates. The
+items here must remain behaviorally neutral and need evidence of a measurable
+memory or performance benefit before implementation.
+
+| ID | Dependency | Optional work | Evidence required |
+| --- | --- | --- | --- |
+| OPT-01 | PC-08 | Evaluate `__static_attributes__` as a hint for PyPy map-dict or instance-storage preallocation, analogous to CPython's shared-key prepopulation. Do not use it to restrict attributes or replace `__slots__` semantics. | Representative allocation/memory benchmarks show a stable benefit across small and large classes, with no behavior change when metaclasses or user code alter the tuple. |
