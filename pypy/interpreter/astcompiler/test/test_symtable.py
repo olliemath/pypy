@@ -329,6 +329,32 @@ def f(x):
         assert exc.lineno == 3
         assert exc.msg == "name 'x' is assigned to before global declaration"
 
+    def test_global_in_except_used_in_else(self):
+        for keyword in ("except", "except*"):
+            scp = self.func_scope("""
+def f():
+    try:
+        pass
+    %s Exception:
+        global a
+    else:
+        return a
+""" % keyword)
+            assert scp.lookup("a") == symtable.SCOPE_GLOBAL_EXPLICIT
+
+    def test_global_after_except_target_assignment(self):
+        for keyword in ("except", "except*"):
+            src = """
+def f():
+    try:
+        pass
+    %s Exception as x:
+        global x
+""" % keyword
+            exc = py.test.raises(SyntaxError, self.func_scope, src).value
+            assert exc.msg == "name 'x' is assigned to before global declaration"
+            assert exc.lineno == 6
+
     def test_nonlocal(self):
         src = """
 x = 1
