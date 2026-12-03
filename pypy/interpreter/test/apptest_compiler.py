@@ -90,6 +90,20 @@ def test_guido_as_bdfl():
     raises(SyntaxError, compile, code.format('<>'),
            '<FLUFL test>', 'exec')
 
+def test_global_in_except_used_in_else():
+    for keyword in ('except', 'except*'):
+        namespace = {'a': 42}
+        exec("""
+def f():
+    try:
+        pass
+    %s Exception:
+        global a
+    else:
+        return a
+""" % keyword, namespace)
+        assert namespace['f']() == 42
+
 def test_relative_future_imports_are_ordinary_imports():
     import __future__
 
