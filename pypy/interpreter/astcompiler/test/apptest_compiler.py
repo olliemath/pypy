@@ -6,7 +6,8 @@ def _get_line_numbers(source, function=False):
     code = compile(source, '<test>', 'exec')
     if function:
         code = code.co_consts[0]
-    lines = [line for (start, line) in dis.findlinestarts(code)]
+    lines = [line for (start, line) in dis.findlinestarts(code)
+             if line is not None]
     if function:
         # Normalize relative to co_firstlineno (the def line).
         # CPython 3.11+ emits RESUME at co_firstlineno; PyPy does not.
@@ -216,7 +217,7 @@ def or_with_implicit_return():
         (g
          or
          h)""", function=True)
-    assert got == [2, 3, 5, 2]
+    assert got == [2, 3, 5, 5, 2]
 
 
 def test_finally_lineno_wrong():
@@ -238,7 +239,7 @@ co = finally_wrong_lineno.__code__
 linestarts = list(dis.findlinestarts(co))
 x = [lineno for addr, lineno in linestarts]
 """, ns)
-    assert ns['x'] == [8, 9, 11]
+    assert ns['x'] == [8, 9, 11, None, 11, None]
 
 
 def test_lineno1_eval_bug():
@@ -258,7 +259,7 @@ def test_with_lineno_wrong():
 import dis
 co = with_wrong_lineno.__code__
 linestarts = list(dis.findlinestarts(co))
-x = [lineno for addr, lineno in linestarts]
+x = [lineno for addr, lineno in linestarts if lineno is not None]
 """, ns)
     assert ns['x'] == [2, 3, 2]
 
@@ -329,7 +330,7 @@ co = ie.__code__
 linestarts = list(dis.findlinestarts(co))
 x = [lineno for addr, lineno in linestarts]
 ''', ns)
-    assert ns['x'] == [3, 4, 5, 6, 4]
+    assert ns['x'] == [3, 4, 5, 6, None, 6, 4]
 
 
 def test_compile_ast_object_pep695_type_alias():

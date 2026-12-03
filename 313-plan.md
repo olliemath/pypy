@@ -50,7 +50,9 @@ are deliberately out of scope.
 - PC-10 is complete: marshal dump/load APIs propagate keyword-only
   `allow_code` through recursive streams and reject nested code objects when
   requested, while all internal callers retain the default code-enabled path.
-  PC-09 remains intentionally deferred as the final high-complexity PC item.
+- PC-09 is complete as the final PC-stream item: `dis` exposes the 3.13
+  labeled output and `Instruction` contract, and specialization metadata moves
+  from `opcode` to `_opcode` while PyPy retains its own bytecode identities.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.

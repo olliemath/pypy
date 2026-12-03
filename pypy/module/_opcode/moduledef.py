@@ -8,4 +8,5 @@ class Module(MixedModule):
 
     interpleveldefs = {
         'stack_effect' : 'interp_opcode.stack_effect',
+        'ENABLE_SPECIALIZATION': 'space.newbool(1)',
     }

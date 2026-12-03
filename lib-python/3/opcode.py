@@ -33,12 +33,6 @@ hascompare = []
 hasfree = []
 hasexc = []
 
-
-ENABLE_SPECIALIZATION = True
-
-def is_pseudo(op):
-    return op >= MIN_PSEUDO_OPCODE and op <= MAX_PSEUDO_OPCODE
-
 oplists = [hasarg, hasconst, hasname, hasjrel, hasjabs,
            haslocal, hascompare, hasfree, hasexc]
 
@@ -328,7 +322,7 @@ MIN_INSTRUMENTED_OPCODE = 237
 
 hasarg.extend([op for op in opmap.values() if op >= HAVE_ARGUMENT])
 
-MIN_PSEUDO_OPCODE = 256
+_MIN_PSEUDO_OPCODE = 256
 
 pseudo_op('SETUP_FINALLY', 256, ['NOP'])
 hasexc.append(256)
@@ -348,11 +342,11 @@ pseudo_op('LOAD_ZERO_SUPER_ATTR', 265, ['LOAD_SUPER_ATTR'])
 
 pseudo_op('STORE_FAST_MAYBE_NULL', 266, ['STORE_FAST'])
 
-MAX_PSEUDO_OPCODE = MIN_PSEUDO_OPCODE + len(_pseudo_ops) - 1
+_MAX_PSEUDO_OPCODE = _MIN_PSEUDO_OPCODE + len(_pseudo_ops) - 1
 
 del def_op, name_op, jrel_op, jabs_op, pseudo_op
 
-opname = ['<%r>' % (op,) for op in range(MAX_PSEUDO_OPCODE + 1)]
+opname = ['<%r>' % (op,) for op in range(_MAX_PSEUDO_OPCODE + 1)]
 for op, i in opmap.items():
     opname[i] = op
 

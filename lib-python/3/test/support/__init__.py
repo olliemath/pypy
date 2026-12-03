@@ -1243,8 +1243,9 @@ def requires_limited_api(test):
         _testcapi.LIMITED_API_AVAILABLE, 'needs Limited API support')(test)
 
 def requires_specialization(test):
+    from _opcode import ENABLE_SPECIALIZATION
     return unittest.skipUnless(
-        opcode.ENABLE_SPECIALIZATION, "requires specialization")(test)
+        ENABLE_SPECIALIZATION, "requires specialization")(test)
 
 
 #=======================================================================
