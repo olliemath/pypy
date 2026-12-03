@@ -664,14 +664,13 @@ def outer[T]():
         self.mod_scope(src_shadowed)
 
     def test_pep695_lambda_comprehension_in_class_annotation_scope(self):
-        """Lambda and comprehension in class annotation scope should error."""
+        """Lambda and comprehension are valid in class annotation scopes."""
         for src in (
             "class C:\n    type Alias = lambda: C",
             "class C:\n    def f[T: (lambda: C)](): pass",
             "class C:\n    type Alias = [x for x in [int]]",
         ):
-            exc = py.test.raises(SyntaxError, self.mod_scope, src).value
-            assert "lambda" in exc.msg.lower() or "comprehension" in exc.msg.lower()
+            self.mod_scope(src)
 
     def test_pep695_class_scope_name_resolution(self):
         """Names bound in class should resolve to global in annotation scopes.

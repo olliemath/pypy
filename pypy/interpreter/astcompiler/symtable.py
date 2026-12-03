@@ -818,10 +818,6 @@ class SymtableBuilder(ast.GenericASTVisitor):
                 self.scope.nonlocal_directives[name] = nonl
 
     def visit_Lambda(self, lamb):
-        # gh-109118: Lambda not allowed in annotation scope within class scope
-        if isinstance(self.scope, AnnotationScope) and self.scope.needs_classdict:
-            self.error("Cannot use lambda in annotation scope within class scope",
-                       lamb)
         args = lamb.args
         assert isinstance(args, ast.arguments)
         self.visit_sequence(args.defaults)
@@ -844,10 +840,6 @@ class SymtableBuilder(ast.GenericASTVisitor):
             self.scope.note_await(comp)
 
     def _visit_comprehension(self, node, kind, comps, *consider):
-        # gh-109118: Comprehension not allowed in annotation scope within class scope
-        if isinstance(self.scope, AnnotationScope) and self.scope.needs_classdict:
-            self.error("Cannot use comprehension in annotation scope within class scope",
-                       node)
         outer = comps[0]
         assert isinstance(outer, ast.comprehension)
         self.scope.comp_iter_expr += 1

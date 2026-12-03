@@ -34,6 +34,74 @@ def test_generic_type_alias():
     Ts = TupleT.__type_params__[0]
     assert Ts.__name__ == 'Ts'
 
+def test_lambda_and_comprehension_in_class_type_aliases():
+    namespace = {'__name__': __name__}
+    exec("""
+T = "global"
+class Plain:
+    T = "class"
+    type Lambda = lambda: T
+    type ListComp = [T for _ in (1,)]
+    type GenExp = (T for _ in (1,))
+    type SetComp = {T for _ in (1,)}
+    type DictComp = {"T": T for _ in (1,)}
+
+class Generic[T, U]:
+    T = "class"
+    U = "class"
+    type GenericLambda[T] = lambda: (T, U)
+    type GenericListComp[T] = [T for _ in (1,)]
+    type GenericGenExp[T] = (T for _ in (1,))
+""", namespace)
+    Plain = namespace['Plain']
+    Generic = namespace['Generic']
+    _, class_U = Generic.__type_params__
+
+    assert Plain.Lambda.__value__() == 'global'
+    assert Plain.ListComp.__value__ == ['global']
+    assert list(Plain.GenExp.__value__) == ['global']
+    assert Plain.SetComp.__value__ == {'global'}
+    assert Plain.DictComp.__value__ == {'T': 'global'}
+
+    generic_T, = Generic.GenericLambda.__type_params__
+    assert Generic.GenericLambda.__value__() == (generic_T, class_U)
+    generic_T, = Generic.GenericListComp.__type_params__
+    assert Generic.GenericListComp.__value__ == [generic_T]
+    generic_T, = Generic.GenericGenExp.__type_params__
+    assert list(Generic.GenericGenExp.__value__) == [generic_T]
+
+def test_nested_scopes_in_generic_class_bases_and_bounds():
+    def make_base(arg):
+        class Base:
+            pass
+        Base.arg = arg
+        return Base
+
+    class Outer:
+        pass
+
+    class C[T: Outer](
+            make_base(lambda: T),
+            make_base(lambda: (lambda: T)),
+            make_base([T for _ in (1,)]),
+            make_base(T for _ in (1,))):
+        pass
+
+    T, = C.__type_params__
+    assert T.__bound__ is Outer
+    base_lambda, base_nested_lambda, base_list, base_gen, _ = C.__bases__
+    assert base_lambda.arg() is T
+    assert base_nested_lambda.arg()() is T
+    assert base_list.arg == [T]
+    assert list(base_gen.arg) == [T]
+
+def test_lambda_and_comprehension_in_type_parameter_bounds():
+    type Alias[T: ([lambda: T for _ in (1,)], T)] = T
+    T, = Alias.__type_params__
+    funcs, bound_T = T.__constraints__
+    assert funcs[0]() is T
+    assert bound_T is T
+
 def test_multiple_type_params():
     type Pair[T, U] = tuple[T, U]
     assert len(Pair.__type_params__) == 2
