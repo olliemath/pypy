@@ -75,6 +75,99 @@ def test_recompile_ast():
     tree = compile(co2, '<ast>', 'eval')
     assert compile(co2, '<ast>', 'eval', _ast.PyCF_ONLY_AST) is co2
 
+def test_optimized_ast_flag():
+    import ast
+
+    assert ast.PyCF_OPTIMIZED_AST == 0x8400
+    source = "a * (1 + 2)"
+    raw = compile(source, "<ast>", "exec", ast.PyCF_ONLY_AST)
+    optimized = compile(
+        source, "<ast>", "exec", ast.PyCF_OPTIMIZED_AST, optimize=1)
+    optimized_default = compile(
+        source, "<ast>", "exec", ast.PyCF_OPTIMIZED_AST)
+
+    assert isinstance(raw.body[0].value.right, ast.BinOp)
+    assert isinstance(optimized.body[0].value.right, ast.Constant)
+    assert optimized.body[0].value.right.value == 3
+    assert isinstance(optimized_default.body[0].value.right, ast.Constant)
+    assert optimized_default.body[0].value.right.value == 3
+
+    optimized_from_ast = compile(
+        raw, "<ast>", "exec", ast.PyCF_OPTIMIZED_AST, optimize=1)
+    assert isinstance(optimized_from_ast.body[0].value.right, ast.Constant)
+    assert optimized_from_ast.body[0].value.right.value == 3
+    assert isinstance(raw.body[0].value.right, ast.BinOp)
+
+    still_raw = compile(
+        source, "<ast>", "exec", ast.PyCF_ONLY_AST, optimize=1)
+    assert isinstance(still_raw.body[0].value.right, ast.BinOp)
+
+def test_ast_parse_optimize():
+    import ast
+    raises(ValueError, ast.parse, "x", optimize=-2)
+    raises(ValueError, ast.parse, "x", optimize=3)
+
+    for level in (-1, 0):
+        tree = ast.parse("__debug__", optimize=level)
+        assert isinstance(tree.body[0].value, ast.Name)
+        assert tree.body[0].value.id == "__debug__"
+
+    for level in (1, 2):
+        tree = ast.parse("__debug__", optimize=level)
+        assert isinstance(tree.body[0].value, ast.Constant)
+        assert tree.body[0].value.value is False
+
+    raw = ast.parse("a * (1 + 2)")
+    optimized = ast.parse(raw, optimize=1)
+    assert isinstance(raw.body[0].value.right, ast.BinOp)
+    assert isinstance(optimized.body[0].value.right, ast.Constant)
+    assert optimized.body[0].value.right.value == 3
+
+    func_type = ast.parse("(int, str) -> bool", mode="func_type", optimize=0)
+    assert ast.dump(ast.parse(
+        func_type, mode="func_type", optimize=1)) == ast.dump(func_type)
+
+def test_ast_parse_optimize_format():
+    import ast
+
+    raw = ast.parse("'%s' % (a,)")
+    optimized = ast.parse("'%s' % (a,)", optimize=1)
+    assert isinstance(raw.body[0].value, ast.BinOp)
+    assert isinstance(optimized.body[0].value, ast.JoinedStr)
+    values = optimized.body[0].value.values
+    assert len(values) == 1
+    assert isinstance(values[0], ast.FormattedValue)
+    assert isinstance(values[0].value, ast.Name)
+    assert values[0].value.id == "a"
+    assert values[0].conversion == ord("s")
+
+def test_ast_parse_optimize_corpus():
+    import ast
+
+    for source, expected in (
+        ("1 + 1", 2),
+        ("-1", -1),
+        ("(1,)", (1,)),
+        ("(1,)[0]", 1),
+    ):
+        raw = ast.parse(source, optimize=0)
+        optimized = ast.parse(source, optimize=1)
+        assert not isinstance(raw.body[0].value, ast.Constant)
+        assert isinstance(optimized.body[0].value, ast.Constant)
+        assert optimized.body[0].value.value == expected
+
+    comparison = ast.parse("1 in [1]", optimize=1).body[0].value
+    assert isinstance(comparison.comparators[0], ast.Constant)
+    assert comparison.comparators[0].value == (1,)
+
+    loop = ast.parse("for _ in [1]: pass", optimize=1).body[0]
+    assert isinstance(loop.iter, ast.Constant)
+    assert loop.iter.value == (1,)
+
+    negated = ast.parse("not (1 in (1,))", optimize=1).body[0].value
+    assert isinstance(negated, ast.Compare)
+    assert isinstance(negated.ops[0], ast.NotIn)
+
 def test_leading_newlines():
     src = """
 def fn(): pass

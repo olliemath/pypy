@@ -40,6 +40,7 @@ in addition to any features explicitly specified.
                  consts.PyCF_DONT_IMPLY_DEDENT | consts.PyCF_SOURCE_IS_UTF8 |
                  consts.PyCF_ACCEPT_NULL_BYTES | consts.PyCF_TYPE_COMMENTS |
                  consts.PyCF_ALLOW_TOP_LEVEL_AWAIT | consts.PyCF_ALLOW_INCOMPLETE_INPUT |
+                 consts.PyCF_OPTIMIZED_AST |
                  consts.PyCF_IGNORE_COOKIE):
         raise oefmt(space.w_ValueError, "compile() unrecognized flags")
 
@@ -68,6 +69,11 @@ in addition to any features explicitly specified.
 
     if space.isinstance_w(w_source, space.gettypeobject(ast.W_AST.typedef)):
         if only_ast:
+            if ((flags & consts.PyCF_OPTIMIZED_AST) ==
+                    consts.PyCF_OPTIMIZED_AST):
+                ast_node = ast.mod.from_object(space, w_source)
+                return ec.compiler.compile_ast_only(
+                    ast_node, filename, mode, flags, optimize).to_object(space)
             return w_source
         ast_node = ast.mod.from_object(space, w_source)
         ec.compiler.validate_ast(ast_node)
@@ -79,7 +85,8 @@ in addition to any features explicitly specified.
                                   "string, bytes or AST", flags)
 
     if only_ast:
-        node = ec.compiler.compile_to_ast(source, filename, mode, flags, feature_version)
+        node = ec.compiler.compile_to_ast(
+            source, filename, mode, flags, feature_version, optimize)
         return node.to_object(space)
     else:
         return ec.compiler.compile(source, filename, mode, flags,

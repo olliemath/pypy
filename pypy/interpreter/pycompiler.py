@@ -107,14 +107,30 @@ class PythonAstCompiler(PyCodeCompiler):
         self.compiler_flags = self.future_flags.allowed_flags
 
     def compile_ast(self, node, filename, mode, flags=0, optimize=-1):
+        info = self._ast_compile_info(node, filename, mode, flags, optimize)
+        return self._compile_ast(node, info)
+
+    def compile_ast_only(self, node, filename, mode, flags=0, optimize=-1):
+        from pypy.interpreter.astcompiler import optimize as ast_optimize
+        info = self._ast_compile_info(
+            node, filename, mode, flags, optimize, allow_func_type=True)
+        return ast_optimize.optimize_ast(self.space, node, info)
+
+    def _ast_compile_info(self, node, filename, mode, flags, optimize,
+                          allow_func_type=False):
         if mode == 'eval':
             check = isinstance(node, ast.Expression)
         elif mode == 'exec':
             check = isinstance(node, ast.Module)
-        elif mode == 'input':
+        elif mode in ('input', 'single'):
             check = isinstance(node, ast.Interactive)
         elif mode == 'func_type':
-            raise oefmt(self.space.w_ValueError, "can't compile func_type input")
+            if allow_func_type:
+                check = isinstance(node, ast.FunctionType)
+            else:
+                raise oefmt(
+                    self.space.w_ValueError,
+                    "can't compile func_type input")
         else:
             check = True
         if not check:
@@ -128,7 +144,7 @@ class PythonAstCompiler(PyCodeCompiler):
         flags |= f_flags
         info = pyparse.CompileInfo(filename, mode, flags, future_pos,
                 optimize=optimize)
-        return self._compile_ast(node, info)
+        return info
 
     def _compile_ast(self, node, info, source=None):
         from pypy.interpreter.astcompiler.unparse import unparse_annotations
@@ -153,9 +169,19 @@ class PythonAstCompiler(PyCodeCompiler):
             raise OperationError(self.space.w_ValueError,
                                  self.space.newtext(e.message))
 
-    def compile_to_ast(self, source, filename, mode, flags=0, feature_version=-1):
-        info = pyparse.CompileInfo(filename, mode, flags, feature_version=feature_version)
-        return self._compile_to_ast(source, info)
+    def compile_to_ast(self, source, filename, mode, flags=0,
+                       feature_version=-1, optimize=-1):
+        if optimize == -1:
+            optimize = self.space.sys.get_optimize()
+        info = pyparse.CompileInfo(
+            filename, mode, flags, feature_version=feature_version,
+            optimize=optimize)
+        node = self._compile_to_ast(source, info)
+        if ((flags & consts.PyCF_OPTIMIZED_AST) ==
+                consts.PyCF_OPTIMIZED_AST):
+            from pypy.interpreter.astcompiler import optimize as ast_optimize
+            node = ast_optimize.optimize_ast(self.space, node, info)
+        return node
 
     def _compile_to_ast(self, source, info):
         space = self.space

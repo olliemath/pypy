@@ -212,7 +212,107 @@ class OptimizingVisitor(ast.ASTVisitor):
                         if self.space.int_w(w_len) > 20:
                             return binop
                     return self.new_constant(w_const, binop)
+            elif (binop.op == ast.Mod and
+                  self.space.isinstance_w(left, self.space.w_unicode) and
+                  isinstance(binop.right, ast.Tuple)):
+                formatted = self._optimize_format(
+                    binop, self.space.text_w(left), binop.right.elts)
+                if formatted is not None:
+                    return formatted
         return binop
+
+    def _optimize_format(self, node, fmt, args):
+        values = []
+        position = 0
+        argument_index = 0
+        for argument in args:
+            if isinstance(argument, ast.Starred):
+                return None
+
+        while position < len(fmt):
+            literal_start = position
+            while position < len(fmt):
+                if fmt[position] != '%':
+                    position += 1
+                elif (position + 1 < len(fmt) and
+                      fmt[position + 1] == '%'):
+                    position += 2
+                else:
+                    break
+            if position > literal_start:
+                literal = fmt[literal_start:position].replace('%%', '%')
+                values.append(ast.Constant(
+                    self.space.newtext(literal), None,
+                    -1, -1, -1, -1))
+            if position == len(fmt):
+                break
+            if argument_index >= len(args):
+                return None
+            position += 1
+            parsed = self._parse_format_spec(fmt, position)
+            if parsed is None:
+                return None
+            conversion, format_spec, position = parsed
+            if format_spec is not None:
+                format_spec = ast.Constant(
+                    self.space.newtext(format_spec), None,
+                    -1, -1, -1, -1)
+            argument = args[argument_index]
+            argument_index += 1
+            values.append(ast.FormattedValue(
+                argument, conversion, format_spec,
+                argument.lineno, argument.col_offset,
+                argument.end_lineno, argument.end_col_offset))
+
+        if argument_index != len(args):
+            return None
+        return ast.JoinedStr(
+            values, node.lineno, node.col_offset,
+            node.end_lineno, node.end_col_offset)
+
+    def _parse_format_spec(self, fmt, position):
+        left_align = False
+        while position < len(fmt) and fmt[position] in '-+ #0':
+            if fmt[position] == '-':
+                left_align = True
+            position += 1
+
+        width = None
+        start = position
+        while position < len(fmt) and fmt[position].isdigit():
+            position += 1
+        if position > start:
+            if position - start >= 3:
+                return None
+            width = int(fmt[start:position])
+
+        precision = None
+        if position < len(fmt) and fmt[position] == '.':
+            position += 1
+            start = position
+            while position < len(fmt) and fmt[position].isdigit():
+                position += 1
+            if position - start >= 3:
+                return None
+            precision = int(fmt[start:position]) if position > start else 0
+
+        if position >= len(fmt):
+            return None
+        conversion = fmt[position]
+        position += 1
+        if conversion not in 'sra':
+            return None
+
+        format_spec = None
+        if width is not None or precision is not None:
+            format_spec = ''
+            if not left_align and width is not None and width > 0:
+                format_spec += '>'
+            if width is not None:
+                format_spec += str(width)
+            if precision is not None:
+                format_spec += '.%d' % precision
+        return ord(conversion), format_spec, position
 
     def _fold_iterable_list(self, node):
         """A list literal used as the right operand of in/not in, or as a
