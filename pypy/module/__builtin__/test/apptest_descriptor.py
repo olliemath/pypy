@@ -56,6 +56,55 @@ def test_property_class_qualname_in_error():
         ThisNiceNewFeature().unreadable
     assert "ThisNiceNewFeature" in str(info.value)
 
+def test_property_name():
+    def getter(self):
+        return 1
+
+    def setter(self, value):
+        pass
+
+    class A:
+        @property
+        def foo(self):
+            return 1
+
+        @foo.setter
+        def oof(self, value):
+            pass
+
+        bar = property(getter)
+        baz = property(None, setter)
+
+    assert A.foo.__name__ == 'foo'
+    assert A.oof.__name__ == 'oof'
+    assert A.bar.__name__ == 'bar'
+    assert A.baz.__name__ == 'baz'
+
+    A.quux = property(getter)
+    assert A.quux.__name__ == 'getter'
+    A.quux.__name__ = 'myquux'
+    assert A.quux.__name__ == 'myquux'
+    assert A.bar.__name__ == 'bar'
+    A.quux.__name__ = None
+    assert A.quux.__name__ is None
+
+    with pytest.raises(
+            AttributeError,
+            match="'property' object has no attribute '__name__'"):
+        property(None, setter).__name__
+    with pytest.raises(AttributeError):
+        property(1).__name__
+
+    class Err:
+        def __getattr__(self, attr):
+            raise RuntimeError('fail')
+
+    prop = property(Err())
+    with pytest.raises(RuntimeError, match='fail'):
+        prop.__name__
+    prop.__name__ = 'not_fail'
+    assert prop.__name__ == 'not_fail'
+
 
 def test_dont_segfault():
 

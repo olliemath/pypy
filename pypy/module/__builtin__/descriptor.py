@@ -269,6 +269,25 @@ class W_Property(W_Root):
     def set_doc(self, space, w_doc):
         self.w_doc = w_doc
 
+    def get_name(self, space):
+        if self.w_name is not None:
+            return self.w_name
+        if not space.is_w(self.w_fget, space.w_None):
+            try:
+                w_name = space.getattr(
+                    self.w_fget, space.newtext('__name__'))
+            except OperationError as e:
+                if not e.match(space, space.w_AttributeError):
+                    raise
+            else:
+                return w_name
+        raise oefmt(
+            space.w_AttributeError,
+            "'property' object has no attribute '__name__'")
+
+    def set_name_attr(self, space, w_name):
+        self.w_name = w_name
+
     def _copy(self, space, w_getter=None, w_setter=None, w_deleter=None):
         if w_getter is None:
             w_getter = self.w_fget
@@ -318,6 +337,7 @@ class C(object):
     __set__ = interp2app(W_Property.set),
     __delete__ = interp2app(W_Property.delete),
     __isabstractmethod__ = GetSetProperty(W_Property.descr_isabstract),
+    __name__ = GetSetProperty(W_Property.get_name, W_Property.set_name_attr),
     __reduce__ = interp2app(W_Property.descr_reduce),
     fdel = interp_attrproperty_w('w_fdel', W_Property),
     fget = interp_attrproperty_w('w_fget', W_Property),
