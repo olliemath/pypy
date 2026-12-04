@@ -13,6 +13,17 @@ class AppTestThread(GenericTestThread):
         import _thread
         assert _thread._is_main_interpreter() is True
 
+    def test_is_main_interpreter_in_worker(self):
+        import _thread
+        from threading import Thread
+
+        results = []
+        thread = Thread(target=lambda: results.append(
+            _thread._is_main_interpreter()))
+        thread.start()
+        thread.join()
+        assert results == [True]
+
     def test_start_new_thread(self):
         import _thread
         feedback = []
