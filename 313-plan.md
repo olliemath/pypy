@@ -53,6 +53,13 @@ are deliberately out of scope.
 - PC-09 is complete as the final PC-stream item: `dis` exposes the 3.13
   labeled output and `Instruction` contract, and specialization metadata moves
   from `opcode` to `_opcode` while PyPy retains its own bytecode identities.
+- RT-22 is confirmed `CPython-specific/not applicable`: regular PyPy has a
+  GIL and its own RPython tracing JIT, so CPython's free-threaded and JIT
+  engine internals must not be ported. Observable API contracts remain in
+  separate C-API/runtime work.
+- RT-24 was already inherited: PyPy 3.12 had backported CPython 3.13 pyrepl
+  and `_colorize`, including multiline history, F1/F2/F3, bracketed paste,
+  `PYTHON_HISTORY`, `PYTHON_BASIC_REPL`, and color environment controls.
 - Core translation succeeded in the original baseline, but optional CFFI
   companion modules required native development dependencies. Install those
   before Phase 7 extension and stdlib validation.
