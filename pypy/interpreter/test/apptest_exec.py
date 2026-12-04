@@ -60,6 +60,52 @@ def test_implicit_eval_snapshot():
     assert value == 1
     assert result == (2, {'x': 2})
 
+def test_eval_keyword_namespaces():
+    globals_namespace = {'global_value': 1}
+    locals_namespace = {'local_value': 2}
+
+    assert eval('global_value', globals=globals_namespace) == 1
+    assert eval('local_value', locals=locals_namespace) == 2
+    assert eval(
+        '(global_value, local_value)',
+        globals=globals_namespace,
+        locals=locals_namespace,
+    ) == (1, 2)
+
+def test_exec_keyword_namespaces():
+    globals_namespace = {}
+    exec('value = 1', globals=globals_namespace)
+    assert globals_namespace['value'] == 1
+
+    locals_namespace = {}
+    exec('other = 2', locals=locals_namespace)
+    assert locals_namespace['other'] == 2
+
+    globals_namespace = {}
+    locals_namespace = {}
+    exec(
+        'global_value = 3\nlocal_value = 4',
+        globals=globals_namespace,
+        locals=locals_namespace,
+    )
+    assert globals_namespace == {'__builtins__': globals_namespace['__builtins__']}
+    assert locals_namespace == {'global_value': 3, 'local_value': 4}
+
+def test_keyword_namespace_errors_and_duplicates():
+    with pytest.raises(TypeError):
+        eval('1', globals=[])
+    with pytest.raises(TypeError):
+        eval('1', globals={}, locals=1)
+    with pytest.raises(TypeError):
+        exec('pass', globals=[])
+    with pytest.raises(TypeError):
+        exec('pass', globals={}, locals=1)
+
+    with pytest.raises(TypeError):
+        eval('1', {}, {}, globals={})
+    with pytest.raises(TypeError):
+        exec('pass', {}, {}, globals={})
+
 def test_tuplelocals():
     g = {}
     l = {}

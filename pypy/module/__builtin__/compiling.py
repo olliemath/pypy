@@ -5,7 +5,7 @@ Implementation of the interpreter-level compile/eval builtins.
 from pypy.interpreter.pycode import PyCode
 from pypy.interpreter.error import OperationError, oefmt
 from pypy.interpreter.astcompiler import consts, ast
-from pypy.interpreter.gateway import unwrap_spec
+from pypy.interpreter.gateway import unwrap_spec, WrappedDefault
 from pypy.interpreter.argument import Arguments
 from pypy.interpreter.nestedscope import Cell
 from pypy.interpreter.function import Function
@@ -118,7 +118,9 @@ If only globals is given, locals defaults to it.
 
     return code.exec_code(space, w_globals, w_locals)
 
-def exec_(space, w_prog, w_globals=None, w_locals=None, __posonly__=None, w_closure=None):
+@unwrap_spec(w_closure=WrappedDefault(None))
+def exec_(space, w_prog, w_globals=None, w_locals=None,
+          __kwonly__=None, w_closure=None):
     """
     exec(source, globals=None, locals=None, *, closure=None)
 
