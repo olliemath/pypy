@@ -1,5 +1,6 @@
 import thread, time
 from pypy.module.thread.test.support import GenericTestThread
+from pypy.interpreter.error import OperationError
 import pytest
 
 class AppTestThread(GenericTestThread):
@@ -342,5 +343,23 @@ class _AppTestThread(GenericTestThread):
             raise Exception("could unexpectedly start 1000 threads")
         # safety: check that we can start a new thread here
         _thread.start_new_thread(lambda: None, ())
+
+
+def test_start_new_thread_during_finalization(space):
+    w_start = space.appexec([], """():
+        import _thread
+        return _thread.start_new_thread
+    """)
+    w_callable = space.appexec([], "(): return lambda: None")
+    old_finalizing = space.sys.finalizing
+    space.sys.finalizing = True
+    try:
+        with pytest.raises(OperationError) as exc:
+            space.call_function(
+                w_start, w_callable, space.newtuple([]), space.newdict())
+    finally:
+        space.sys.finalizing = old_finalizing
+    assert exc.value.match(space, space.w_PythonFinalizationError)
+    assert "can't create new thread at interpreter shutdown" in str(exc.value)
 
 

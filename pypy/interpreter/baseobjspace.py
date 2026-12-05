@@ -509,6 +509,7 @@ class ObjSpace(object):
 
     def finish(self):
         ret = 0
+        self.sys.finalizing = True
         self.wait_for_thread_shutdown()
         w_atexit = self.getbuiltinmodule('atexit')
         try:
@@ -521,7 +522,6 @@ class ObjSpace(object):
             # discard exceptions, see call_py_exitfuncs in pylifecycle.c in
             # CPython
             pass
-        self.sys.finalizing = True
         if self.sys.flush_std_files(self) < 0:
             ret = -1
         from pypy.interpreter.module import Module

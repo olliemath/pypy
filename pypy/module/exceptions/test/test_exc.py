@@ -58,6 +58,11 @@ class AppTestExc(object):
         assert isinstance(IOError("foo", "bar"), IOError)
         assert str(IOError(1, 2)) == "[Errno 1] 2"
 
+    def test_python_finalization_error(self):
+        assert issubclass(PythonFinalizationError, RuntimeError)
+        assert str(PythonFinalizationError("shutdown")) == "shutdown"
+        assert PythonFinalizationError.__module__ == "builtins"
+
     def test_custom_class(self):
         class MyException(Exception):
             def __init__(self, x):

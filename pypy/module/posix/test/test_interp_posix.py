@@ -7,7 +7,8 @@ from rpython.tool.udir import udir
 from pypy import pypydir
 from pypy.interpreter.error import OperationError
 from pypy.interpreter.gateway import unwrap_spec, interp2app_temp, WrappedDefault
-from pypy.module.posix.interp_posix import convert_seconds, path_or_fd, Path
+from pypy.module.posix.interp_posix import (
+    convert_seconds, path_or_fd, Path, fork, forkpty)
 
 
 class TestPexpect(object):
@@ -84,3 +85,16 @@ def test_path_or_fd_nullable(space):
     with pytest.raises(OperationError) as exc:
         res = space.call_function(w_g, space.w_None)
     assert exc.value.match(space, space.w_TypeError)
+
+
+@pytest.mark.parametrize('fork_function', [fork, forkpty])
+def test_fork_during_finalization(space, fork_function):
+    old_finalizing = space.sys.finalizing
+    space.sys.finalizing = True
+    try:
+        with pytest.raises(OperationError) as exc:
+            fork_function(space)
+    finally:
+        space.sys.finalizing = old_finalizing
+    assert exc.value.match(space, space.w_PythonFinalizationError)
+    assert "can't fork at interpreter shutdown" in str(exc.value)

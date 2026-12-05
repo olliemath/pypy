@@ -174,6 +174,11 @@ def fork_exec(space, w_process_args, w_executable_list,
 
     Note: PyPy does not use vfork, so allow_vfork is a NOOP argument
     """
+    if (not space.is_none(w_preexec_fn) and
+            space.sys.finalizing):
+        raise oefmt(space.w_PythonFinalizationError,
+                    "preexec_fn not supported at interpreter shutdown")
+
     close_fds = space.is_true(w_close_fds)
     if close_fds and errpipe_write < 3:  # precondition
         raise oefmt(space.w_ValueError, "errpipe_write must be >= 3")

@@ -63,6 +63,7 @@ BaseException
       +-- ReferenceError
       +-- RuntimeError
       |    +-- NotImplementedError
+      |    +-- PythonFinalizationError
       |    +-- RecursionError
       +-- StopAsyncIteration
       +-- SyntaxError
@@ -429,6 +430,10 @@ W_ImportError.typedef = TypeDef(
 
 W_RuntimeError = _new_exception('RuntimeError', W_Exception,
                      """Unspecified run-time error.""")
+
+W_PythonFinalizationError = _new_exception(
+    'PythonFinalizationError', W_RuntimeError,
+    """Operation blocked during Python finalization.""")
 
 W_UnicodeError = _new_exception('UnicodeError', W_ValueError,
                           """Unicode related error.""")

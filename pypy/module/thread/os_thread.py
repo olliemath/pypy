@@ -169,7 +169,6 @@ taken from the optional dictionary kwargs.  The thread exits when the
 function returns; the return value is ignored.  The thread will also exit
 when the function raises an unhandled exception; a stack trace will be
 printed unless the exception is SystemExit."""
-    setup_threads(space)
     if not space.isinstance_w(w_args, space.w_tuple):
         raise oefmt(space.w_TypeError, "2nd arg must be a tuple")
     if w_kwargs is None:
@@ -183,6 +182,11 @@ printed unless the exception is SystemExit."""
 
     space.audit("_thread.start_new_thread", [w_callable, w_args, w_kw])
 
+    if space.sys.finalizing:
+        raise oefmt(space.w_PythonFinalizationError,
+                    "can't create new thread at interpreter shutdown")
+
+    setup_threads(space)
     args = Arguments.frompacked(space, w_args, w_kwargs)
     bootstrapper.acquire(space, w_callable, args)
     try:

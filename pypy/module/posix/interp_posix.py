@@ -1620,6 +1620,9 @@ def _warn_about_fork_with_threads(space, name):
                 raise
 
 def _run_forking_function(space, kind):
+    if space.sys.finalizing:
+        raise oefmt(space.w_PythonFinalizationError,
+                    "can't fork at interpreter shutdown")
     run_fork_hooks('before', space)
     try:
         if kind == "F":
