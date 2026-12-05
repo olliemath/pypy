@@ -36,6 +36,12 @@ class B(bytes):
 
 class ReTests(unittest.TestCase):
 
+    def test_pattern_error_alias(self):
+        self.assertIs(re.PatternError, re.error)
+        self.assertEqual(re.PatternError.__name__, "PatternError")
+        with self.assertRaises(re.PatternError):
+            re.compile("(")
+
     def assertTypedEqual(self, actual, expect, msg=None):
         self.assertEqual(actual, expect, msg)
         def recurse(actual, expect):

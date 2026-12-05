@@ -160,6 +160,8 @@ def typecode_to_mformat_code(typecode):
             return UTF16_LE + IS_BIG_ENDIAN
         else:
             return UTF32_LE + IS_BIG_ENDIAN
+    elif typecode == 'w':
+        return UTF32_LE + IS_BIG_ENDIAN
     elif typecode == 'f':
         return IEEE_754_FLOAT_LE + IS_BIG_ENDIAN
     elif typecode == 'd':

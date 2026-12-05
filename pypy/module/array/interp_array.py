@@ -42,19 +42,19 @@ def w_array(space, w_cls, typecode, __args__):
             break
     else:
         raise oefmt(space.w_ValueError,
-                    "bad typecode (must be b, B, u, h, H, i, I, l, L, q, Q, f "
-                    "or d)")
+                    "bad typecode (must be b, B, u, w, h, H, i, I, l, L, q, "
+                    "Q, f or d)")
 
     if len(__args__.arguments_w) > 0:
         w_initializer = __args__.arguments_w[0]
-        if tc != 'u':
+        if tc not in 'uw':
             if space.isinstance_w(w_initializer, space.w_unicode):
                 raise oefmt(
                     space.w_TypeError,
                     "cannot use a str to initialize an array with "
                     "typecode '%s'", tc)
             elif (isinstance(w_initializer, W_ArrayBase)
-                    and w_initializer.typecode == 'u'):
+                    and w_initializer.typecode in 'uw'):
                 raise oefmt(
                     space.w_TypeError,
                     "cannot use a unicode array to initialize an array with "
@@ -63,7 +63,8 @@ def w_array(space, w_cls, typecode, __args__):
             a.extend(w_initializer, True)
         elif space.type(w_initializer) is space.w_list:
             a.descr_fromlist(space, w_initializer)
-        elif tc == 'u' and space.isinstance_w(w_initializer, space.w_unicode):
+        elif (tc in 'uw' and
+              space.isinstance_w(w_initializer, space.w_unicode)):
             a.fromunicode_items(space, w_initializer)
         else:
             try:
@@ -395,6 +396,9 @@ class W_ArrayBase(W_BufferExporter):
         w_idx = self.descr_index(space, w_val)
         self.descr_pop(space, space.int_w(w_idx))
 
+    def descr_clear(self, space):
+        self.setlen(0)
+
     @unwrap_spec(i=int)
     def descr_pop(self, space, i=-1):
         """ pop([i])
@@ -516,11 +520,12 @@ class W_ArrayBase(W_BufferExporter):
         # behaves just like frombytes(), except that it strangely truncate
         # string arguments at multiples of the unicode byte size.
         # Let's only accept unicode arguments for now.
-        if self.typecode == 'u':
+        if self.typecode in 'uw':
             self.fromunicode_items(space, w_ustr)
         else:
             raise oefmt(space.w_ValueError,
-                        "fromunicode() may only be called on type 'u' arrays")
+                        "fromunicode() may only be called on unicode type "
+                        "arrays ('u' or 'w')")
 
     def descr_tounicode(self, space):
         """ tounicode() -> unicode
@@ -530,17 +535,34 @@ class W_ArrayBase(W_BufferExporter):
         array.tobytes().decode() to obtain a unicode string from
         an array of some other type.
         """
-        if self.typecode == 'u':
+        if self.typecode in 'uw':
             s = self.len
             if s < 0:
                 s = 0
+            if self.typecode == 'w':
+                buf = rffi.cast(
+                    rffi.CArrayPtr(rffi.UINT), self._buffer_as_unsigned())
+                chars = []
+                for i in range(s):
+                    code = r_uint(buf[i])
+                    try:
+                        chars.append(rutf8.unichr_as_utf8(
+                            code, allow_surrogates=True))
+                    except rutf8.OutOfRange:
+                        raise oefmt(space.w_ValueError,
+                            "cannot convert this array('w') to Unicode because "
+                            "it contains character U+%s at index %d",
+                            hex(code)[2:], i)
+                utf8 = ''.join(chars)
+                return space.newutf8(utf8, s)
             buf = rffi.cast(UNICODE_ARRAY, self._buffer_as_unsigned())
             utf8 = wcharpsize2utf8(space, buf, s)
             # not s: a surrogate pair is two items but one codepoint
             return space.newutf8(utf8, rutf8.codepoints_in_utf8(utf8))
         else:
             raise oefmt(space.w_ValueError,
-                        "tounicode() may only be called on type 'u' arrays")
+                        "tounicode() may only be called on unicode type "
+                        "arrays ('u' or 'w')")
 
     def descr_buffer_info(self, space):
         """ buffer_info() -> (address, length)
@@ -854,6 +876,7 @@ W_ArrayBase.typedef = TypeDef(
     index = interpindirect2app(W_ArrayBase.descr_index),
     reverse = interpindirect2app(W_ArrayBase.descr_reverse),
     remove = interpindirect2app(W_ArrayBase.descr_remove),
+    clear = interp2app(W_ArrayBase.descr_clear),
     pop = interpindirect2app(W_ArrayBase.descr_pop),
     insert = interpindirect2app(W_ArrayBase.descr_insert),
 
@@ -919,6 +942,7 @@ else:
          TypeCode(rffi.ULONG,         'int_w', True, errorname="integer")
 types = {
     'u': TypeCode(lltype.UniChar,     'utf8_len_w', method=''),
+    'w': TypeCode(rffi.UINT,           'utf8_len_w', method=''),
     'b': TypeCode(rffi.SIGNEDCHAR,    'int_w', True, True),
     'B': TypeCode(rffi.UCHAR,         'int_w', True),
     'h': TypeCode(rffi.SHORT,         'int_w', True, True),
@@ -936,7 +960,7 @@ for k, v in types.items():
     v.typecode = k
 unroll_typecodes = unrolling_iterable(types.keys())
 
-typecodes = 'bBuhHiIlLqQfd'
+typecodes = 'bBuwhHiIlLqQfd'
 assert set(typecodes) == set(types.keys())
 
 class ArrayBuffer(RawBuffer):
@@ -1057,6 +1081,20 @@ def make_array(mytype):
 
         if mytype.unwrap == 'utf8_len_w':
             def fromunicode_items(self, space, w_ustr):
+                if mytype.typecode == 'w':
+                    utf8, ulen = space.utf8_len_w(w_ustr)
+                    oldlen = self.len
+                    self.setlen(oldlen + ulen)
+                    buf = self.get_buffer()
+                    pos = 0
+                    i = oldlen
+                    while pos < len(utf8):
+                        code = rutf8.codepoint_at_pos(utf8, pos)
+                        buf[i] = rffi.cast(mytype.itemtype, code)
+                        pos = rutf8.next_codepoint_pos(utf8, pos)
+                        i += 1
+                    keepalive_until_here(self)
+                    return
                 # items are wchar_t, so where wchar_t is 2 bytes a codepoint
                 # outside the BMP becomes a surrogate pair of two items,
                 # like CPython's PyUnicode_AsWideChar()
@@ -1223,7 +1261,7 @@ def make_array(mytype):
             item = self.get_buffer()[idx]
             keepalive_until_here(self)
             if mytype.typecode in 'bBhHil' or (
-                    integer_instead_of_char and mytype.typecode in 'cu'):
+                    integer_instead_of_char and mytype.typecode in 'cuw'):
                 item = rffi.cast(lltype.Signed, item)
                 return space.newint(item)
             if mytype.typecode in 'ILqQ':
@@ -1233,15 +1271,18 @@ def make_array(mytype):
                 return space.newfloat(item)
             elif mytype.typecode == 'c':
                 return space.newbytes(item)
-            elif mytype.typecode == 'u':
-                code = r_uint(ord(item))
+            elif mytype.typecode in 'uw':
+                if mytype.typecode == 'w':
+                    code = r_uint(item)
+                else:
+                    code = r_uint(ord(item))
                 try:
                     item = rutf8.unichr_as_utf8(code, allow_surrogates=True)
                 except rutf8.OutOfRange:
                     raise oefmt(space.w_ValueError,
-                        "cannot operate on this array('u') because it contains"
+                        "cannot operate on this array('%s') because it contains"
                         " character %s not in range [U+0000; U+10ffff]"
-                        " at index %d", 'U+%x' % code, idx)
+                        " at index %d", mytype.typecode, 'U+%x' % code, idx)
                 return space.newtext(item, 1)
             assert 0, "unreachable"
 

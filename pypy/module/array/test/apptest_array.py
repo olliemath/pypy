@@ -22,6 +22,27 @@ def test_array_is_mutable_sequence():
     assert isinstance(array("B"), MutableSequence)
 
 
+def test_array_clear():
+    a = array("i", [1, 2, 3])
+    assert a.clear() is None
+    assert a.tolist() == []
+
+
+def test_array_w_items_are_ucs4():
+    import array as array_module
+    value = "Bonne Journ\xe9e \U0002030a\U00020347"
+    assert "w" in array_module.typecodes
+    a = array("w", value)
+    assert a.typecode == "w"
+    assert a.itemsize == 4
+    assert len(a) == len(value)
+    assert a.tounicode() == value
+    assert list(a) == list(value)
+    a.append("\U0002030a")
+    a.fromunicode("\U00020347")
+    assert a.tounicode() == value + "\U0002030a\U00020347"
+
+
 def test_array_u_items_are_wchar():
     # a non-BMP codepoint is a surrogate pair of two items where wchar_t is
     # 2 bytes (windows), a single item elsewhere
