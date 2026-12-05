@@ -5,7 +5,68 @@ import sys
 
 __all__ = ["warn", "warn_explicit", "showwarning",
            "formatwarning", "filterwarnings", "simplefilter",
-           "resetwarnings", "catch_warnings"]
+           "resetwarnings", "catch_warnings", "deprecated"]
+
+
+def deprecated(message, /, *, category=DeprecationWarning, stacklevel=1):
+    """Mark a function or class as deprecated.
+
+    The message is exposed as ``__deprecated__`` for type checkers. Calls to
+    decorated functions and construction of decorated classes emit a warning
+    unless *category* is ``None``.
+    """
+    if not isinstance(message, str):
+        raise TypeError("message must be a string")
+    if category is not None:
+        if not isinstance(category, type) or not issubclass(category, Warning):
+            raise TypeError("category must be a Warning subclass or None")
+    if not isinstance(stacklevel, int):
+        raise TypeError("stacklevel must be an int")
+
+    def decorator(arg):
+        from functools import wraps
+
+        if isinstance(arg, type):
+            original_new = arg.__new__
+            original_init_subclass = arg.__dict__.get("__init_subclass__")
+
+            @wraps(original_new)
+            def __new__(cls, *args, **kwargs):
+                if category is not None and cls is arg:
+                    warn(message, category, stacklevel + 1)
+                if original_new is object.__new__:
+                    return original_new(cls)
+                return original_new(cls, *args, **kwargs)
+
+            @classmethod
+            def __init_subclass__(cls, **kwargs):
+                if category is not None:
+                    warn(message, category, stacklevel + 1)
+                if original_init_subclass is None:
+                    super(arg, cls).__init_subclass__(**kwargs)
+                else:
+                    original_init_subclass.__get__(None, cls)(**kwargs)
+
+            arg.__new__ = staticmethod(__new__)
+            arg.__init_subclass__ = __init_subclass__
+            arg.__deprecated__ = message
+            return arg
+
+        if not callable(arg):
+            raise TypeError(
+                "@deprecated decorator must be applied to a class or callable"
+            )
+
+        @wraps(arg)
+        def wrapper(*args, **kwargs):
+            if category is not None:
+                warn(message, category, stacklevel + 1)
+            return arg(*args, **kwargs)
+
+        wrapper.__deprecated__ = message
+        return wrapper
+
+    return decorator
 
 def showwarning(message, category, filename, lineno, file=None, line=None):
     """Hook to write a warning to a file; replace if you like."""

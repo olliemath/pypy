@@ -6303,13 +6303,14 @@ class type_param(AST):
             return TypeVarTuple.from_object(space, w_node)
         raise oefmt(space.w_TypeError,
                 "expected some sort of type_param, but got %R", w_node)
-State.ast_type('type_param', 'AST', None, ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=[], doc='type_param = TypeVar(identifier name, expr? bound)\n           | ParamSpec(identifier name)\n           | TypeVarTuple(identifier name)')
+State.ast_type('type_param', 'AST', None, ['lineno', 'col_offset', 'end_lineno', 'end_col_offset'], default_none_fields=[], doc='type_param = TypeVar(identifier name, expr? bound, expr? default_value)\n           | ParamSpec(identifier name, expr? default_value)\n           | TypeVarTuple(identifier name, expr? default_value)')
 
 class TypeVar(type_param):
 
-    def __init__(self, name, bound, lineno, col_offset, end_lineno, end_col_offset):
+    def __init__(self, name, bound, default_value, lineno, col_offset, end_lineno, end_col_offset):
         self.name = name
         self.bound = bound
+        self.default_value = default_value
         type_param.__init__(self, lineno, col_offset, end_lineno, end_col_offset)
 
     def walkabout(self, visitor):
@@ -6318,6 +6319,8 @@ class TypeVar(type_param):
     def mutate_over(self, visitor):
         if self.bound:
             self.bound = self.bound.mutate_over(visitor)
+        if self.default_value:
+            self.default_value = self.default_value.mutate_over(visitor)
         return visitor.visit_TypeVar(self)
 
     def to_object(self, space):
@@ -6328,6 +6331,9 @@ class TypeVar(type_param):
         w_bound = self.bound.to_object(space) if self.bound is not None else space.w_None  # expr
         assert w_bound is not None
         space.setattr(w_node, space.newtext('bound'), w_bound)
+        w_default_value = self.default_value.to_object(space) if self.default_value is not None else space.w_None  # expr
+        assert w_default_value is not None
+        space.setattr(w_node, space.newtext('default_value'), w_default_value)
         w_lineno = space.newint(self.lineno)  # int
         assert w_lineno is not None
         space.setattr(w_node, space.newtext('lineno'), w_lineno)
@@ -6346,6 +6352,7 @@ class TypeVar(type_param):
     def from_object(space, w_node):
         w_name = get_field(space, w_node, 'name', False, False)
         w_bound = get_field(space, w_node, 'bound', True, False)
+        w_default_value = get_field(space, w_node, 'default_value', True, False)
         w_lineno = get_field(space, w_node, 'lineno', False, False)
         w_col_offset = get_field(space, w_node, 'col_offset', False, False)
         w_end_lineno = get_field(space, w_node, 'end_lineno', False, False)
@@ -6364,21 +6371,25 @@ class TypeVar(type_param):
             raise_required_value(space, w_node, 'name')
         _name = check_identifier(space, w_name)
         _bound = expr.from_object(space, w_bound)
-        return TypeVar(_name, _bound, _lineno, _col_offset, _end_lineno, _end_col_offset)
+        _default_value = expr.from_object(space, w_default_value)
+        return TypeVar(_name, _bound, _default_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TypeVar', 'type_param', ['name', 'bound'], default_none_fields=['bound'], field_types=[('name', 'identifier', False, False), ('bound', 'expr', False, True)], doc='TypeVar(identifier name, expr? bound)')
+State.ast_type('TypeVar', 'type_param', ['name', 'bound', 'default_value'], default_none_fields=['bound', 'default_value'], field_types=[('name', 'identifier', False, False), ('bound', 'expr', False, True), ('default_value', 'expr', False, True)], doc='TypeVar(identifier name, expr? bound, expr? default_value)')
 
 
 class ParamSpec(type_param):
 
-    def __init__(self, name, lineno, col_offset, end_lineno, end_col_offset):
+    def __init__(self, name, default_value, lineno, col_offset, end_lineno, end_col_offset):
         self.name = name
+        self.default_value = default_value
         type_param.__init__(self, lineno, col_offset, end_lineno, end_col_offset)
 
     def walkabout(self, visitor):
         visitor.visit_ParamSpec(self)
 
     def mutate_over(self, visitor):
+        if self.default_value:
+            self.default_value = self.default_value.mutate_over(visitor)
         return visitor.visit_ParamSpec(self)
 
     def to_object(self, space):
@@ -6386,6 +6397,9 @@ class ParamSpec(type_param):
         w_name = space.newtext(self.name)  # identifier
         assert w_name is not None
         space.setattr(w_node, space.newtext('name'), w_name)
+        w_default_value = self.default_value.to_object(space) if self.default_value is not None else space.w_None  # expr
+        assert w_default_value is not None
+        space.setattr(w_node, space.newtext('default_value'), w_default_value)
         w_lineno = space.newint(self.lineno)  # int
         assert w_lineno is not None
         space.setattr(w_node, space.newtext('lineno'), w_lineno)
@@ -6403,6 +6417,7 @@ class ParamSpec(type_param):
     @staticmethod
     def from_object(space, w_node):
         w_name = get_field(space, w_node, 'name', False, False)
+        w_default_value = get_field(space, w_node, 'default_value', True, False)
         w_lineno = get_field(space, w_node, 'lineno', False, False)
         w_col_offset = get_field(space, w_node, 'col_offset', False, False)
         w_end_lineno = get_field(space, w_node, 'end_lineno', False, False)
@@ -6420,21 +6435,25 @@ class ParamSpec(type_param):
         if space.is_w(w_name, space.w_None):
             raise_required_value(space, w_node, 'name')
         _name = check_identifier(space, w_name)
-        return ParamSpec(_name, _lineno, _col_offset, _end_lineno, _end_col_offset)
+        _default_value = expr.from_object(space, w_default_value)
+        return ParamSpec(_name, _default_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('ParamSpec', 'type_param', ['name'], default_none_fields=[], field_types=[('name', 'identifier', False, False)], doc='ParamSpec(identifier name)')
+State.ast_type('ParamSpec', 'type_param', ['name', 'default_value'], default_none_fields=['default_value'], field_types=[('name', 'identifier', False, False), ('default_value', 'expr', False, True)], doc='ParamSpec(identifier name, expr? default_value)')
 
 
 class TypeVarTuple(type_param):
 
-    def __init__(self, name, lineno, col_offset, end_lineno, end_col_offset):
+    def __init__(self, name, default_value, lineno, col_offset, end_lineno, end_col_offset):
         self.name = name
+        self.default_value = default_value
         type_param.__init__(self, lineno, col_offset, end_lineno, end_col_offset)
 
     def walkabout(self, visitor):
         visitor.visit_TypeVarTuple(self)
 
     def mutate_over(self, visitor):
+        if self.default_value:
+            self.default_value = self.default_value.mutate_over(visitor)
         return visitor.visit_TypeVarTuple(self)
 
     def to_object(self, space):
@@ -6442,6 +6461,9 @@ class TypeVarTuple(type_param):
         w_name = space.newtext(self.name)  # identifier
         assert w_name is not None
         space.setattr(w_node, space.newtext('name'), w_name)
+        w_default_value = self.default_value.to_object(space) if self.default_value is not None else space.w_None  # expr
+        assert w_default_value is not None
+        space.setattr(w_node, space.newtext('default_value'), w_default_value)
         w_lineno = space.newint(self.lineno)  # int
         assert w_lineno is not None
         space.setattr(w_node, space.newtext('lineno'), w_lineno)
@@ -6459,6 +6481,7 @@ class TypeVarTuple(type_param):
     @staticmethod
     def from_object(space, w_node):
         w_name = get_field(space, w_node, 'name', False, False)
+        w_default_value = get_field(space, w_node, 'default_value', True, False)
         w_lineno = get_field(space, w_node, 'lineno', False, False)
         w_col_offset = get_field(space, w_node, 'col_offset', False, False)
         w_end_lineno = get_field(space, w_node, 'end_lineno', False, False)
@@ -6476,9 +6499,10 @@ class TypeVarTuple(type_param):
         if space.is_w(w_name, space.w_None):
             raise_required_value(space, w_node, 'name')
         _name = check_identifier(space, w_name)
-        return TypeVarTuple(_name, _lineno, _col_offset, _end_lineno, _end_col_offset)
+        _default_value = expr.from_object(space, w_default_value)
+        return TypeVarTuple(_name, _default_value, _lineno, _col_offset, _end_lineno, _end_col_offset)
 
-State.ast_type('TypeVarTuple', 'type_param', ['name'], default_none_fields=[], field_types=[('name', 'identifier', False, False)], doc='TypeVarTuple(identifier name)')
+State.ast_type('TypeVarTuple', 'type_param', ['name', 'default_value'], default_none_fields=['default_value'], field_types=[('name', 'identifier', False, False), ('default_value', 'expr', False, True)], doc='TypeVarTuple(identifier name, expr? default_value)')
 
 
 class ASTVisitor(object):
@@ -7069,13 +7093,17 @@ class GenericASTVisitor(ASTVisitor):
         self.visited(node)
         if node.bound:
             node.bound.walkabout(self)
+        if node.default_value:
+            node.default_value.walkabout(self)
 
     def visit_ParamSpec(self, node):
         self.visited(node)
-        pass
+        if node.default_value:
+            node.default_value.walkabout(self)
 
     def visit_TypeVarTuple(self, node):
         self.visited(node)
-        pass
+        if node.default_value:
+            node.default_value.walkabout(self)
 
 

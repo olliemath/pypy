@@ -33,11 +33,13 @@ SCOPE_CELL_CLASS = 6     # for "__class__" inside class bodies only
 TYPE_PARAM_BLOCK = 0
 TYPE_ALIAS_BLOCK = 1
 TYPE_VAR_BOUND_BLOCK = 2
+TYPE_VAR_DEFAULT_BLOCK = 3
 
 BLOCK_CONTEXTS = [
     "the definition of a generic",   # TYPE_PARAM_BLOCK
     "a type alias",                  # TYPE_ALIAS_BLOCK
     "a TypeVar bound",               # TYPE_VAR_BOUND_BLOCK
+    "a type parameter default",      # TYPE_VAR_DEFAULT_BLOCK
 ]
 
 
@@ -50,6 +52,11 @@ class TypeParamsNode(ast.AST):
     """
     def __init__(self, node):
         self.node = node  # TypeAlias, FunctionDef, AsyncFunctionDef, or ClassDef
+
+
+class TypeParamDefaultNode(ast.AST):
+    def __init__(self, node):
+        self.node = node
 
 
 class Scope(object):
@@ -509,6 +516,7 @@ class SymtableBuilder(ast.GenericASTVisitor):
         self.compile_info = compile_info
         self.scopes = {}
         self.type_params_nodes = {}
+        self.type_param_default_nodes = {}
         self.scope = None
         self.stack = []
         allow_top_level_await = compile_info.flags & consts.PyCF_ALLOW_TOP_LEVEL_AWAIT
@@ -1076,16 +1084,40 @@ class SymtableBuilder(ast.GenericASTVisitor):
                                         TYPE_VAR_BOUND_BLOCK)
             type_var.bound.walkabout(self)
             self.pop_scope()
+        if type_var.default_value is not None:
+            default_node = TypeParamDefaultNode(type_var)
+            self.type_param_default_nodes[type_var] = default_node
+            self._push_annotation_scope(
+                type_var.name + ".<default>", type_var,
+                TYPE_VAR_DEFAULT_BLOCK, default_node)
+            type_var.default_value.walkabout(self)
+            self.pop_scope()
 
     def visit_ParamSpec(self, param_spec):
         """Visit a ParamSpec in a type parameter list."""
         self._register_type_param_name(param_spec.name)
         self.note_symbol(param_spec.name, SYM_TYPE_PARAM | SYM_ASSIGNED, param_spec)
+        if param_spec.default_value is not None:
+            default_node = TypeParamDefaultNode(param_spec)
+            self.type_param_default_nodes[param_spec] = default_node
+            self._push_annotation_scope(
+                param_spec.name + ".<default>", param_spec,
+                TYPE_VAR_DEFAULT_BLOCK, default_node)
+            param_spec.default_value.walkabout(self)
+            self.pop_scope()
 
     def visit_TypeVarTuple(self, type_var_tuple):
         """Visit a TypeVarTuple in a type parameter list."""
         self._register_type_param_name(type_var_tuple.name)
         self.note_symbol(type_var_tuple.name, SYM_TYPE_PARAM | SYM_ASSIGNED, type_var_tuple)
+        if type_var_tuple.default_value is not None:
+            default_node = TypeParamDefaultNode(type_var_tuple)
+            self.type_param_default_nodes[type_var_tuple] = default_node
+            self._push_annotation_scope(
+                type_var_tuple.name + ".<default>", type_var_tuple,
+                TYPE_VAR_DEFAULT_BLOCK, default_node)
+            type_var_tuple.default_value.walkabout(self)
+            self.pop_scope()
 
     def visit_MatchMapping(self, match_mapping):
         self.visit_sequence(match_mapping.keys)

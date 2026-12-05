@@ -92,7 +92,7 @@ class PublicAPITests(BaseTest):
         self.assertTrue(hasattr(self.module, '__all__'))
         target_api = ["warn", "warn_explicit", "showwarning",
                       "formatwarning", "filterwarnings", "simplefilter",
-                      "resetwarnings", "catch_warnings"]
+                      "resetwarnings", "catch_warnings", "deprecated"]
         self.assertSetEqual(set(self.module.__all__),
                             set(target_api))
 
@@ -100,6 +100,59 @@ class CPublicAPITests(PublicAPITests, unittest.TestCase):
     module = c_warnings
 
 class PyPublicAPITests(PublicAPITests, unittest.TestCase):
+    module = py_warnings
+
+
+class DeprecatedTests(BaseTest):
+    def test_function(self):
+        @self.module.deprecated("use replacement")
+        def old(value):
+            return value
+
+        self.assertEqual(old.__deprecated__, "use replacement")
+        with self.module.catch_warnings(record=True) as caught:
+            self.module.simplefilter("always")
+            self.assertEqual(old(42), 42)
+        self.assertEqual(len(caught), 1)
+        self.assertIs(caught[0].category, DeprecationWarning)
+        self.assertEqual(str(caught[0].message), "use replacement")
+
+    def test_class_and_category(self):
+        @self.module.deprecated("legacy class", category=FutureWarning)
+        class Old:
+            def __init__(self, value):
+                self.value = value
+
+        with self.module.catch_warnings(record=True) as caught:
+            self.module.simplefilter("always")
+            self.assertEqual(Old(42).value, 42)
+        self.assertEqual(len(caught), 1)
+        self.assertIs(caught[0].category, FutureWarning)
+        self.assertEqual(Old.__deprecated__, "legacy class")
+        with self.module.catch_warnings(record=True) as caught:
+            self.module.simplefilter("always")
+            class Derived(Old):
+                pass
+            Derived(42)
+        self.assertEqual(len(caught), 1)
+        self.assertIs(caught[0].category, FutureWarning)
+
+    def test_category_none(self):
+        @self.module.deprecated("type checkers only", category=None)
+        def old():
+            return 1
+
+        with self.module.catch_warnings(record=True) as caught:
+            self.module.simplefilter("always")
+            self.assertEqual(old(), 1)
+        self.assertEqual(caught, [])
+
+
+class CDeprecatedTests(DeprecatedTests, unittest.TestCase):
+    module = c_warnings
+
+
+class PyDeprecatedTests(DeprecatedTests, unittest.TestCase):
     module = py_warnings
 
 class FilterTests(BaseTest):

@@ -753,7 +753,9 @@ type_params[list[ast.TypeVar | ast.TypeVarTuple | ast.ParamSpec]]: p='[' t=type_
 type_param_seq[list[ast.TypeVar | ast.TypeVarTuple | ast.ParamSpec]]: a=','.type_param+ [','] { a }
 
 type_param[ast.TypeVar | ast.TypeVarTuple | ast.ParamSpec] (memo):
-    | a=NAME b=[type_param_bound] { ast.TypeVar(a.id, bound=b, LOCATIONS) }
+    | a=NAME b=[type_param_bound] d=[type_param_default] {
+        ast.TypeVar(a.id, bound=b, default_value=d, LOCATIONS)
+      }
     | '*' a=NAME colon=':' e=expression {
             self.raise_syntax_error_starting_from(
                 "cannot use constraints with TypeVarTuple"
@@ -761,7 +763,9 @@ type_param[ast.TypeVar | ast.TypeVarTuple | ast.ParamSpec] (memo):
                 "cannot use bound with TypeVarTuple",
                 colon)
         }
-    | '*' a=NAME { ast.TypeVarTuple(a.id, LOCATIONS) }
+    | '*' a=NAME d=[type_param_default] {
+        ast.TypeVarTuple(a.id, default_value=d, LOCATIONS)
+      }
     | '**' a=NAME colon=':' e=expression {
             self.raise_syntax_error_starting_from(
                 "cannot use constraints with ParamSpec"
@@ -769,9 +773,14 @@ type_param[ast.TypeVar | ast.TypeVarTuple | ast.ParamSpec] (memo):
                 "cannot use bound with ParamSpec",
                 colon)
         }
-    | '**' a=NAME { ast.ParamSpec(a.id, LOCATIONS) }
+    | '**' a=NAME d=[type_param_default] {
+        ast.ParamSpec(a.id, default_value=d, LOCATIONS)
+      }
 
 type_param_bound[ast.Expression]: ':' e=expression { e }
+type_param_default[ast.Expression]: '=' e=expression {
+        self.check_version((3, 13), "Type parameter defaults are", e)
+      }
 
 # EXPRESSIONS
 # -----------

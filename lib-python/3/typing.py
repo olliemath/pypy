@@ -12,7 +12,6 @@ Among other things, the module includes the following:
 * Several protocols to support duck-typing:
   SupportsFloat, SupportsIndex, SupportsAbs, and others.
 * Special types: NewType, NamedTuple, TypedDict.
-* Deprecated wrapper submodules for re and io related types.
 * Deprecated aliases for builtin types and collections.abc ABCs.
 
 Any name not present in __all__ is an implementation detail
@@ -40,6 +39,7 @@ from _typing import (
     TypeVarTuple,
     ParamSpecArgs,
     ParamSpecKwargs,
+    NoDefault,
     TypeAliasType,
     Generic,
 )
@@ -59,6 +59,7 @@ __all__ = [
     'Optional',
     'ParamSpec',
     'Protocol',
+    'ReadOnly',
     'Tuple',
     'Type',
     'TypeVar',
@@ -133,11 +134,14 @@ __all__ = [
     'get_args',
     'get_origin',
     'get_overloads',
+    'get_protocol_members',
     'get_type_hints',
+    'is_protocol',
     'is_typeddict',
     'LiteralString',
     'Never',
     'NewType',
+    'NoDefault',
     'no_type_check',
     'no_type_check_decorator',
     'NoReturn',
@@ -154,14 +158,10 @@ __all__ = [
     'TYPE_CHECKING',
     'TypeAlias',
     'TypeGuard',
+    'TypeIs',
     'TypeAliasType',
     'Unpack',
 ]
-
-# The pseudo-submodules 're' and 'io' are part of the public
-# namespace, but excluded from __all__ because they might stomp on
-# legitimate imports of those modules.
-
 
 def _type_convert(arg, module=None, *, allow_special_forms=False):
     """For converting None to type(None), and strings to ForwardRef."""
@@ -303,6 +303,52 @@ def _check_generic(cls, parameters, elen):
     if alen != elen:
         raise TypeError(f"Too {'many' if alen > elen else 'few'} arguments for {cls};"
                         f" actual {alen}, expected {elen}")
+    return parameters
+
+
+def _substitute_type_parameter(arg, new_arg_by_param):
+    try:
+        return new_arg_by_param[arg]
+    except (KeyError, TypeError):
+        pass
+    subparams = getattr(arg, '__parameters__', ())
+    if not subparams:
+        return arg
+    subargs = tuple(new_arg_by_param.get(param, param) for param in subparams)
+    return arg[tuple(subargs)]
+
+
+def _fill_generic_defaults(type_params, parameters):
+    """Append defaults for omitted trailing generic type parameters."""
+    if len(parameters) >= len(type_params):
+        return parameters
+    new_arg_by_param = dict(zip(type_params, parameters))
+    parameters = list(parameters)
+    for param in type_params[len(parameters):]:
+        default = getattr(param, '__default__', NoDefault)
+        if default is NoDefault:
+            break
+        default = _substitute_type_parameter(default, new_arg_by_param)
+        parameters.append(default)
+        new_arg_by_param[param] = default
+    return tuple(parameters)
+
+
+def _prepare_generic_parameters(owner, type_params, parameters):
+    parameters = _fill_generic_defaults(type_params, parameters)
+    for param in type_params:
+        prepare = getattr(param, '__typing_prepare_subst__', None)
+        if prepare is not None:
+            parameters = prepare(owner, parameters)
+    parameters = _check_generic(owner, parameters, len(type_params))
+
+    new_args = []
+    for param, new_arg in zip(type_params, parameters):
+        if isinstance(param, TypeVarTuple):
+            new_args.extend(new_arg)
+        else:
+            new_args.append(new_arg)
+    return tuple(new_args)
 
 def _unpack_args(args):
     newargs = []
@@ -666,7 +712,10 @@ def ClassVar(self, parameters):
     Note that ClassVar is not a class itself, and should not
     be used with isinstance() or issubclass().
     """
-    item = _type_check(parameters, f'{self} accepts only single type.')
+    if get_origin(parameters) is Final:
+        item = parameters
+    else:
+        item = _type_check(parameters, f'{self} accepts only single type.')
     return _GenericAlias(self, (item,))
 
 @_SpecialForm
@@ -688,7 +737,10 @@ def Final(self, parameters):
 
     There is no runtime checking of these properties.
     """
-    item = _type_check(parameters, f'{self} accepts only single type.')
+    if get_origin(parameters) is ClassVar:
+        item = parameters
+    else:
+        item = _type_check(parameters, f'{self} accepts only single type.')
     return _GenericAlias(self, (item,))
 
 @_SpecialForm
@@ -876,6 +928,17 @@ def TypeGuard(self, parameters):
 
     ``TypeGuard`` also works with type variables.  For more information, see
     PEP 647 (User-Defined Type Guards).
+    """
+    item = _type_check(parameters, f'{self} accepts only single type.')
+    return _GenericAlias(self, (item,))
+
+
+@_SpecialForm
+def TypeIs(self, parameters):
+    """Mark the return type of a user-defined type predicate.
+
+    Unlike TypeGuard, a type checker narrows both the true and false branches.
+    The runtime construct behaves like TypeGuard and accepts one type.
     """
     item = _type_check(parameters, f'{self} accepts only single type.')
     return _GenericAlias(self, (item,))
@@ -1101,21 +1164,23 @@ def _generic_class_getitem(cls, params):
         if len(set(params)) != len(params):
             raise TypeError(
                 f"Parameters to {cls.__name__}[...] must all be unique")
+        default_seen = False
+        for param in params:
+            if _is_unpacked_typevartuple(param):
+                type_param = get_args(param)[0]
+            else:
+                type_param = param
+            has_default = getattr(type_param, 'has_default', lambda: False)()
+            if default_seen and not has_default:
+                raise TypeError(
+                    "Non-default type parameter cannot follow default "
+                    "type parameter"
+                )
+            default_seen |= has_default
     else:
         # Subscripting a regular Generic subclass.
-        for param in cls.__parameters__:
-            prepare = getattr(param, '__typing_prepare_subst__', None)
-            if prepare is not None:
-                params = prepare(cls, params)
-        _check_generic(cls, params, len(cls.__parameters__))
-
-        new_args = []
-        for param, new_arg in zip(cls.__parameters__, params):
-            if isinstance(param, TypeVarTuple):
-                new_args.extend(new_arg)
-            else:
-                new_args.append(new_arg)
-        params = tuple(new_args)
+        params = _prepare_generic_parameters(
+            cls, cls.__parameters__, params)
 
     return _GenericAlias(cls, params)
 
@@ -1479,7 +1544,7 @@ class _SpecialGenericAlias(_NotIterable, _BaseGenericAlias, _root=True):
             params = (params,)
         msg = "Parameters to generic types must be types."
         params = tuple(_type_check(p, msg) for p in params)
-        _check_generic(self, params, self._nparams)
+        params = _check_generic(self, params, self._nparams)
         return self.copy_with(params)
 
     def copy_with(self, params):
@@ -2184,6 +2249,19 @@ def runtime_checkable(cls):
     return cls
 
 
+def is_protocol(tp):
+    """Return whether *tp* is a protocol class."""
+    return (isinstance(tp, type) and
+            getattr(tp, '_is_protocol', False))
+
+
+def get_protocol_members(tp):
+    """Return the members declared or inherited by protocol *tp*."""
+    if not is_protocol(tp):
+        raise TypeError(f"{tp!r} is not a protocol class")
+    return frozenset(tp.__protocol_attrs__)
+
+
 def cast(typ, val):
     """Cast a value to a type.
 
@@ -2485,6 +2563,12 @@ def no_type_check_decorator(decorator):
     This wraps the decorator with something that wraps the decorated
     function in @no_type_check.
     """
+    warnings.warn(
+        "typing.no_type_check_decorator is deprecated and will be removed "
+        "in Python 3.15",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     @functools.wraps(decorator)
     def wrapped_decorator(*args, **kwds):
         func = decorator(*args, **kwds)
@@ -2867,7 +2951,23 @@ def NamedTuple(typename, fields=None, /, **kwargs):
         Employee = NamedTuple('Employee', [('name', str), ('id', int)])
     """
     if fields is None:
-        fields = kwargs.items()
+        if kwargs:
+            warnings.warn(
+                "The keyword-argument syntax for NamedTuple definitions is "
+                "deprecated and will be removed in Python 3.15.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            fields = kwargs.items()
+        else:
+            warnings.warn(
+                "Passing None as the fields parameter of NamedTuple is "
+                "deprecated and will be disallowed in Python 3.15; use an "
+                "empty sequence to create a NamedTuple with no fields.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            fields = ()
     elif kwargs:
         raise TypeError("Either list of fields or keywords"
                         " can be provided to NamedTuple, not both")
@@ -2917,6 +3017,8 @@ class _TypedDictMeta(type):
         }
         required_keys = set()
         optional_keys = set()
+        readonly_keys = set()
+        mutable_keys = set()
 
         for base in bases:
             annotations.update(base.__dict__.get('__annotations__', {}))
@@ -2928,19 +3030,33 @@ class _TypedDictMeta(type):
             base_optional = base.__dict__.get('__optional_keys__', set())
             required_keys -= base_optional
             optional_keys |= base_optional
+            base_readonly = base.__dict__.get('__readonly_keys__', set())
+            base_mutable = base.__dict__.get('__mutable_keys__', set())
+            readonly_keys |= base_readonly
+            mutable_keys |= base_mutable
 
         annotations.update(own_annotations)
         for annotation_key, annotation_type in own_annotations.items():
-            annotation_origin = get_origin(annotation_type)
-            if annotation_origin is Annotated:
-                annotation_args = get_args(annotation_type)
-                if annotation_args:
+            qualifiers = set()
+            while True:
+                annotation_origin = get_origin(annotation_type)
+                if annotation_origin is Annotated:
+                    annotation_args = get_args(annotation_type)
+                    if not annotation_args:
+                        break
                     annotation_type = annotation_args[0]
-                    annotation_origin = get_origin(annotation_type)
+                elif annotation_origin in (Required, NotRequired, ReadOnly):
+                    qualifiers.add(annotation_origin)
+                    annotation_args = get_args(annotation_type)
+                    if not annotation_args:
+                        break
+                    annotation_type = annotation_args[0]
+                else:
+                    break
 
-            if annotation_origin is Required:
+            if Required in qualifiers:
                 is_required = True
-            elif annotation_origin is NotRequired:
+            elif NotRequired in qualifiers:
                 is_required = False
             else:
                 is_required = total
@@ -2951,6 +3067,12 @@ class _TypedDictMeta(type):
             else:
                 optional_keys.add(annotation_key)
                 required_keys.discard(annotation_key)
+            if ReadOnly in qualifiers:
+                readonly_keys.add(annotation_key)
+                mutable_keys.discard(annotation_key)
+            else:
+                mutable_keys.add(annotation_key)
+                readonly_keys.discard(annotation_key)
 
         assert required_keys.isdisjoint(optional_keys), (
             f"Required keys overlap with optional keys in {name}:"
@@ -2959,6 +3081,8 @@ class _TypedDictMeta(type):
         tp_dict.__annotations__ = annotations
         tp_dict.__required_keys__ = frozenset(required_keys)
         tp_dict.__optional_keys__ = frozenset(optional_keys)
+        tp_dict.__readonly_keys__ = frozenset(readonly_keys)
+        tp_dict.__mutable_keys__ = frozenset(mutable_keys)
         if not hasattr(tp_dict, '__total__'):
             tp_dict.__total__ = total
         return tp_dict
@@ -2972,7 +3096,7 @@ class _TypedDictMeta(type):
     __instancecheck__ = __subclasscheck__
 
 
-def TypedDict(typename, fields=None, /, *, total=True, **kwargs):
+def TypedDict(typename, fields=None, /, *, total=True):
     """A simple typed namespace. At runtime it is equivalent to a plain dict.
 
     TypedDict creates a dictionary type such that a type checker will expect all
@@ -3020,18 +3144,14 @@ def TypedDict(typename, fields=None, /, *, total=True, **kwargs):
     See PEP 655 for more details on Required and NotRequired.
     """
     if fields is None:
-        fields = kwargs
-    elif kwargs:
-        raise TypeError("TypedDict takes either a dict or keyword arguments,"
-                        " but not both")
-    if kwargs:
         warnings.warn(
-            "The kwargs-based syntax for TypedDict definitions is deprecated "
-            "in Python 3.11, will be removed in Python 3.13, and may not be "
-            "understood by third-party type checkers.",
+            "Passing None as the fields parameter of TypedDict is deprecated "
+            "and will be disallowed in Python 3.15; use an empty sequence to "
+            "create a TypedDict with no fields.",
             DeprecationWarning,
             stacklevel=2,
         )
+        fields = {}
 
     ns = {'__annotations__': dict(fields)}
     module = _caller()
@@ -3087,6 +3207,13 @@ def NotRequired(self, parameters):
         )
     """
     item = _type_check(parameters, f'{self._name} accepts only a single type.')
+    return _GenericAlias(self, (item,))
+
+
+@_SpecialForm
+def ReadOnly(self, parameters):
+    """Mark a TypedDict item as read-only for type checkers."""
+    item = _type_check(parameters, f'{self} accepts only single type.')
     return _GenericAlias(self, (item,))
 
 
@@ -3308,44 +3435,8 @@ class TextIO(IO[str]):
         pass
 
 
-class _DeprecatedType(type):
-    def __getattribute__(cls, name):
-        if name not in {"__dict__", "__module__", "__doc__"} and name in cls.__dict__:
-            warnings.warn(
-                f"{cls.__name__} is deprecated, import directly "
-                f"from typing instead. {cls.__name__} will be removed "
-                "in Python 3.13.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        return super().__getattribute__(name)
-
-
-class io(metaclass=_DeprecatedType):
-    """Wrapper namespace for IO generic classes."""
-
-    __all__ = ['IO', 'TextIO', 'BinaryIO']
-    IO = IO
-    TextIO = TextIO
-    BinaryIO = BinaryIO
-
-
-io.__name__ = __name__ + '.io'
-sys.modules[io.__name__] = io
-
 Pattern = _alias(stdlib_re.Pattern, 1)
 Match = _alias(stdlib_re.Match, 1)
-
-class re(metaclass=_DeprecatedType):
-    """Wrapper namespace for re type aliases."""
-
-    __all__ = ['Pattern', 'Match']
-    Pattern = Pattern
-    Match = Match
-
-
-re.__name__ = __name__ + '.re'
-sys.modules[re.__name__] = re
 
 
 def reveal_type[T](obj: T, /) -> T:

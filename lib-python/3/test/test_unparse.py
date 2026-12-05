@@ -725,6 +725,27 @@ class ManualASTCreationTestCase(unittest.TestCase):
         ast.fix_missing_locations(node)
         self.assertEqual(ast.unparse(node), "def f[T: int]():\n    pass")
 
+    def test_function_with_type_params_and_defaults(self):
+        node = ast.FunctionDef(
+            name="f",
+            args=ast.arguments(
+                posonlyargs=[], args=[], vararg=None, kwonlyargs=[],
+                kw_defaults=[], kwarg=None, defaults=[]),
+            body=[ast.Pass()],
+            decorator_list=[],
+            returns=None,
+            type_params=[
+                ast.TypeVar("T", default_value=ast.Constant(0)),
+                ast.ParamSpec("P", default_value=ast.List(
+                    elts=[ast.Name("int")], ctx=ast.Load())),
+                ast.TypeVarTuple("Ts", default_value=ast.Name("tuple_types")),
+            ],
+        )
+        ast.fix_missing_locations(node)
+        self.assertEqual(
+            ast.unparse(node),
+            "def f[T = 0, **P = [int], *Ts = tuple_types]():\n    pass")
+
     def test_async_function(self):
         node = ast.AsyncFunctionDef(
             name="f",

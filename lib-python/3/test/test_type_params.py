@@ -4,12 +4,20 @@ import types
 import unittest
 import pickle
 import weakref
+import typing
 from test.support import requires_working_socket, check_syntax_error, run_code
 
-from typing import Generic, Sequence, TypeVar, TypeVarTuple, ParamSpec, get_args
+from typing import (
+    Generic, Sequence, TypeVar, TypeVarTuple, ParamSpec, Unpack, get_args,
+)
 
 
 class TypeParamsInvalidTest(unittest.TestCase):
+    def test_non_default_after_default(self):
+        check_syntax_error(
+            self, 'def func[T = int, U](): ...',
+            "non-default type parameter follows default type parameter")
+
     def test_name_collisions(self):
         check_syntax_error(self, 'def func[**A, A](): ...', "duplicate type parameter 'A'")
         check_syntax_error(self, 'def func[A, *A](): ...', "duplicate type parameter 'A'")
@@ -856,6 +864,24 @@ class TypeParamsManglingTest(unittest.TestCase):
 
 
 class TypeParamsComplexCallsTest(unittest.TestCase):
+    def test_type_parameter_defaults(self):
+        class C[T, U = list[T]]:
+            pass
+
+        T, U = C.__type_params__
+        self.assertIs(T.__default__, typing.NoDefault)
+        self.assertEqual(U.__default__, list[T])
+        self.assertEqual(C[int].__args__, (int, list[int]))
+
+        def func[**P = [int, str]](): ...
+        P, = func.__type_params__
+        self.assertEqual(P.__default__, [int, str])
+
+        class Variadic[*Ts = Unpack[tuple[int, str]]]:
+            pass
+        Ts, = Variadic.__type_params__
+        self.assertEqual(Ts.__default__, Unpack[tuple[int, str]])
+
     def test_defaults(self):
         # Generic functions with both defaults and kwdefaults trigger a specific code path
         # in the compiler.

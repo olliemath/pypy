@@ -20,8 +20,21 @@ import sys
 
 __all__ = [
     'TypeVar', 'ParamSpec', 'TypeVarTuple', 'TypeAliasType',
-    'ParamSpecArgs', 'ParamSpecKwargs', 'Generic',
+    'ParamSpecArgs', 'ParamSpecKwargs', 'Generic', 'NoDefault',
 ]
+
+
+class _NoDefaultType:
+    __slots__ = ()
+
+    def __repr__(self):
+        return "typing.NoDefault"
+
+    def __reduce__(self):
+        return "NoDefault"
+
+
+NoDefault = _NoDefaultType()
 
 
 def _caller_module():
@@ -196,12 +209,12 @@ class TypeVar(_Immutable, _PickleUsingNameMixin, _BoundVarianceMixin):
 
     _readonly_attrs = frozenset((
         '__name__', '__bound__', '__covariant__', '__contravariant__',
-        '__infer_variance__', '__constraints__',
+        '__infer_variance__', '__constraints__', '__default__',
     ))
     _getset_attrs = frozenset(('__bound__', '__constraints__'))
 
     def __init__(self, name, *constraints, bound=None, covariant=False,
-                 contravariant=False, infer_variance=False):
+                 contravariant=False, infer_variance=False, default=NoDefault):
         object.__setattr__(self, '__name__', name)
         super().__init__(bound, covariant, contravariant, infer_variance)
         if constraints:
@@ -215,16 +228,24 @@ class TypeVar(_Immutable, _PickleUsingNameMixin, _BoundVarianceMixin):
         else:
             constraints = ()
         object.__setattr__(self, '__constraints__', constraints)
+        if default is not NoDefault:
+            from typing import _type_check
+            default = _type_check(default, "Default must be a type.")
+        object.__setattr__(self, '__default__', default)
 
         object.__setattr__(self, '__module__', _caller_module())
 
     __bound__ = _LazyEvaluator()
     __constraints__ = _LazyEvaluator()
+    __default__ = _LazyEvaluator()
 
     def __typing_subst__(self, arg):
         """Used for generic type substitution."""
         import typing
         return typing._typevar_subst(self, arg)
+
+    def has_default(self):
+        return self.__default__ is not NoDefault
 
     def __mro_entries__(self, bases):
         raise TypeError("Cannot subclass an instance of TypeVar")
@@ -281,15 +302,18 @@ class ParamSpec(_Immutable, _PickleUsingNameMixin, _BoundVarianceMixin):
 
     _readonly_attrs = frozenset((
         '__name__', '__bound__', '__covariant__', '__contravariant__',
-        '__infer_variance__', 'args', 'kwargs',
+        '__infer_variance__', '__default__', 'args', 'kwargs',
     ))
     _getset_attrs = frozenset(('args', 'kwargs'))
+    __default__ = _LazyEvaluator()
 
-    def __init__(self, name, *, bound=None, covariant=False, contravariant=False, infer_variance=False):
+    def __init__(self, name, *, bound=None, covariant=False,
+                 contravariant=False, infer_variance=False, default=NoDefault):
         object.__setattr__(self, '__name__', name)
         super().__init__(bound, covariant, contravariant, infer_variance)
 
         object.__setattr__(self, '__module__', _caller_module())
+        object.__setattr__(self, '__default__', default)
 
         # Create args and kwargs attributes
         object.__setattr__(self, 'args', ParamSpecArgs(self))
@@ -298,6 +322,9 @@ class ParamSpec(_Immutable, _PickleUsingNameMixin, _BoundVarianceMixin):
     def __typing_subst__(self, arg):
         import typing
         return typing._paramspec_subst(self, arg)
+
+    def has_default(self):
+        return self.__default__ is not NoDefault
 
     def __typing_prepare_subst__(self, alias, args):
         import typing
@@ -382,13 +409,16 @@ class TypeVarTuple(_Immutable, _PickleUsingNameMixin):
     A TypeVarTuple is a placeholder for an *arbitrary* number of types.
     """
 
-    _readonly_attrs = frozenset(('__name__',))
+    _readonly_attrs = frozenset(('__name__', '__default__'))
 
     # instances accept new attributes (Py_TPFLAGS_MANAGED_DICT)
     __slots__ = ('__name__', '__dict__')
 
-    def __init__(self, name):
+    __default__ = _LazyEvaluator()
+
+    def __init__(self, name, *, default=NoDefault):
         object.__setattr__(self, '__name__', name)
+        object.__setattr__(self, '__default__', default)
         object.__setattr__(self, '__module__', _caller_module())
 
     def __repr__(self):
@@ -397,6 +427,9 @@ class TypeVarTuple(_Immutable, _PickleUsingNameMixin):
     def __iter__(self):
         from typing import Unpack
         yield Unpack[self]
+
+    def has_default(self):
+        return self.__default__ is not NoDefault
 
     def __typing_subst__(self, arg):
         raise TypeError("Substitution of bare TypeVarTuple is not supported")
@@ -485,10 +518,7 @@ class TypeAliasType(_Immutable, _PickleUsingNameMixin):
             return ()
         result = []
         for param in self._type_params:
-            if isinstance(param, TypeVarTuple):
-                result.extend(param)
-            else:
-                result.append(param)
+            result.append(param)
         return tuple(result)
 
     @property
@@ -508,8 +538,11 @@ class TypeAliasType(_Immutable, _PickleUsingNameMixin):
         """Support generic type alias subscripting: Alias[T]."""
         if not self._type_params:
             raise TypeError("Only generic type aliases are subscriptable")
-        # Prefer types.GenericAlias so specialized aliases match CPython's
-        # types.GenericAlias (and its list/tuple repr rules).
+        if not isinstance(parameters, tuple):
+            parameters = (parameters,)
+        from typing import _prepare_generic_parameters
+        parameters = _prepare_generic_parameters(
+            self, self._type_params, parameters)
         import types
         return types.GenericAlias(self, parameters)
 
@@ -531,36 +564,48 @@ class TypeAliasType(_Immutable, _PickleUsingNameMixin):
 # These are called from generated bytecode to create type parameters
 # with lazy evaluation support.
 
-def _make_typevar(name):
+def _set_typevar_default(t, evaluate_default):
+    if evaluate_default is not None:
+        object.__delattr__(t, '__default__')
+        object.__setattr__(t, '__evaluate_default__', evaluate_default)
+
+
+def _make_typevar(name, evaluate_default=None):
     t = TypeVar(name, infer_variance=True)
+    _set_typevar_default(t, evaluate_default)
     object.__setattr__(t, '__module__', 'typing')
     return t
 
 
-def _make_typevar_with_bound(name, evaluate_bound):
+def _make_typevar_with_bound(name, evaluate_bound, evaluate_default=None):
     t = TypeVar(name, infer_variance=True)
     object.__delattr__(t, '__bound__')
     object.__setattr__(t, '__evaluate_bound__', evaluate_bound)
+    _set_typevar_default(t, evaluate_default)
     object.__setattr__(t, '__module__', 'typing')
     return t
 
 
-def _make_typevar_with_constraints(name, evaluate_constraints):
+def _make_typevar_with_constraints(name, evaluate_constraints,
+                                   evaluate_default=None):
     t = TypeVar(name, infer_variance=True)
     object.__delattr__(t, '__constraints__')
     object.__setattr__(t, '__evaluate_constraints__', evaluate_constraints)
+    _set_typevar_default(t, evaluate_default)
     object.__setattr__(t, '__module__', 'typing')
     return t
 
 
-def _make_paramspec(name):
+def _make_paramspec(name, evaluate_default=None):
     t = ParamSpec(name, infer_variance=True)
+    _set_typevar_default(t, evaluate_default)
     object.__setattr__(t, '__module__', 'typing')
     return t
 
 
-def _make_typevartuple(name):
+def _make_typevartuple(name, evaluate_default=None):
     t = TypeVarTuple(name)
+    _set_typevar_default(t, evaluate_default)
     object.__setattr__(t, '__module__', 'typing')
     return t
 

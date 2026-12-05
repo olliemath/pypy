@@ -2463,7 +2463,7 @@ class PythonParser(Parser):
 
     @memoize
     def type_param(self): # type Optional[ast . TypeVar | ast . TypeVarTuple | ast . ParamSpec]
-        # type_param: NAME type_param_bound? | '*' NAME ':' expression | '*' NAME | '**' NAME ':' expression | '**' NAME
+        # type_param: NAME type_param_bound? type_param_default? | '*' NAME ':' expression | '*' NAME type_param_default? | '**' NAME ':' expression | '**' NAME type_param_default?
         mark = self._index
         if self._verbose: log_start(self, 'type_param')
         tok = self.peek()
@@ -2471,9 +2471,10 @@ class PythonParser(Parser):
         a = self.name()
         if a:
             b = self.type_param_bound()
+            d = self.type_param_default()
             tok = self.get_last_non_whitespace_token()
             end_lineno, end_col_offset = tok.end_lineno, tok.end_column
-            return ast . TypeVar ( a . id , bound = b , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
+            return ast . TypeVar ( a . id , bound = b , default_value = d , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
         self._index = mark
         literal = self.expect_type(19)
         if literal:
@@ -2489,9 +2490,10 @@ class PythonParser(Parser):
         if literal:
             a = self.name()
             if a:
+                d = self.type_param_default()
                 tok = self.get_last_non_whitespace_token()
                 end_lineno, end_col_offset = tok.end_lineno, tok.end_column
-                return ast . TypeVarTuple ( a . id , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
+                return ast . TypeVarTuple ( a . id , default_value = d , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
         self._index = mark
         literal = self.expect_type(39)
         if literal:
@@ -2507,9 +2509,10 @@ class PythonParser(Parser):
         if literal:
             a = self.name()
             if a:
+                d = self.type_param_default()
                 tok = self.get_last_non_whitespace_token()
                 end_lineno, end_col_offset = tok.end_lineno, tok.end_column
-                return ast . ParamSpec ( a . id , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
+                return ast . ParamSpec ( a . id , default_value = d , lineno=start_lineno, col_offset=start_col_offset, end_lineno=end_lineno, end_col_offset=end_col_offset )
         self._index = mark
         return None
 
@@ -2522,6 +2525,18 @@ class PythonParser(Parser):
             e = self.expression()
             if e:
                 return e
+        self._index = mark
+        return None
+
+    def type_param_default(self): # type Optional[ast . Expression]
+        # type_param_default: '=' expression
+        mark = self._index
+        if self._verbose: log_start(self, 'type_param_default')
+        literal = self.expect_type(25)
+        if literal:
+            e = self.expression()
+            if e:
+                return self . check_version ( ( 3 , 13 ) , "Type parameter defaults are" , e )
         self._index = mark
         return None
 

@@ -270,14 +270,20 @@ class AstValidator(ast.ASTVisitor):
         self._validate_name(node.name)
         if node.bound:
             self._validate_expr(node.bound)
+        if node.default_value:
+            self._validate_expr(node.default_value)
 
     def visit_ParamSpec(self, node):
         self._validate_positions(node)
         self._validate_name(node.name)
+        if node.default_value:
+            self._validate_expr(node.default_value)
 
     def visit_TypeVarTuple(self, node):
         self._validate_positions(node)
         self._validate_name(node.name)
+        if node.default_value:
+            self._validate_expr(node.default_value)
 
     def visit_Return(self, node):
         if node.value:

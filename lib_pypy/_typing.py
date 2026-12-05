@@ -11,6 +11,7 @@ from _pypy_typing import (   # noqa: F401
     TypeVarTuple,
     ParamSpecArgs,
     ParamSpecKwargs,
+    NoDefault,
     TypeAliasType,
     Generic,
 )

@@ -3028,13 +3028,29 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
                                             type_var.name, type_var, type_var.lineno)
             self._make_function(code, qualname=qualname)
 
-            self.emit_op_arg(ops.CALL_FUNCTION, 2)
+            if type_var.default_value is not None:
+                default_code, default_qualname = self.sub_scope(
+                    TypeVarDefaultCodeGenerator, type_var.name,
+                    self.symbols.type_param_default_nodes[type_var],
+                    type_var.lineno)
+                self._make_function(default_code, qualname=default_qualname)
+                self.emit_op_arg(ops.CALL_FUNCTION, 3)
+            else:
+                self.emit_op_arg(ops.CALL_FUNCTION, 2)
         else:
             # Simple TypeVar without bound or constraints
             # Call _pypy_typing._make_typevar(name)
             self._load_pypy_typing_attr('_make_typevar')
             self.load_const(self.space.newtext(type_var.name))
-            self.emit_op_arg(ops.CALL_FUNCTION, 1)
+            if type_var.default_value is not None:
+                default_code, default_qualname = self.sub_scope(
+                    TypeVarDefaultCodeGenerator, type_var.name,
+                    self.symbols.type_param_default_nodes[type_var],
+                    type_var.lineno)
+                self._make_function(default_code, qualname=default_qualname)
+                self.emit_op_arg(ops.CALL_FUNCTION, 2)
+            else:
+                self.emit_op_arg(ops.CALL_FUNCTION, 1)
 
         # Store to the name
         self.name_op(name, ast.Store, type_var)
@@ -3044,7 +3060,15 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
         # Call _pypy_typing._make_paramspec(name)
         self._load_pypy_typing_attr('_make_paramspec')
         self.load_const(self.space.newtext(param_spec.name))
-        self.emit_op_arg(ops.CALL_FUNCTION, 1)
+        if param_spec.default_value is not None:
+            default_code, default_qualname = self.sub_scope(
+                TypeVarDefaultCodeGenerator, param_spec.name,
+                self.symbols.type_param_default_nodes[param_spec],
+                param_spec.lineno)
+            self._make_function(default_code, qualname=default_qualname)
+            self.emit_op_arg(ops.CALL_FUNCTION, 2)
+        else:
+            self.emit_op_arg(ops.CALL_FUNCTION, 1)
 
         # Store to the name
         self.name_op(param_spec.name, ast.Store, param_spec)
@@ -3054,7 +3078,15 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
         # Call _pypy_typing._make_typevartuple(name)
         self._load_pypy_typing_attr('_make_typevartuple')
         self.load_const(self.space.newtext(type_var_tuple.name))
-        self.emit_op_arg(ops.CALL_FUNCTION, 1)
+        if type_var_tuple.default_value is not None:
+            default_code, default_qualname = self.sub_scope(
+                TypeVarDefaultCodeGenerator, type_var_tuple.name,
+                self.symbols.type_param_default_nodes[type_var_tuple],
+                type_var_tuple.lineno)
+            self._make_function(default_code, qualname=default_qualname)
+            self.emit_op_arg(ops.CALL_FUNCTION, 2)
+        else:
+            self.emit_op_arg(ops.CALL_FUNCTION, 1)
 
         # Store to the name
         self.name_op(type_var_tuple.name, ast.Store, type_var_tuple)
@@ -3128,7 +3160,13 @@ class AbstractFunctionCodeGenerator(PythonCodeGenerator):
 
     def _visit_type_params_and_collect_names(self, type_params):
         names = []
+        default_seen = False
         for type_param in type_params:
+            if default_seen and type_param.default_value is None:
+                self.error(
+                    "non-default type parameter follows default type parameter",
+                    type_param)
+            default_seen |= type_param.default_value is not None
             type_param.walkabout(self)
             assert (
                 isinstance(type_param, ast.TypeVar)
@@ -3278,6 +3316,18 @@ class TypeVarBoundCodeGenerator(AnnotationScopeCodeGenerator):
         self.add_const(self.space.w_None)
         assert type_var.bound is not None
         type_var.bound.walkabout(self)
+        self.emit_op(ops.RETURN_VALUE)
+
+
+class TypeVarDefaultCodeGenerator(AnnotationScopeCodeGenerator):
+    """Code generator for lazy evaluation of a type parameter default."""
+
+    def _compile(self, type_param_node):
+        type_param = type_param_node.node
+        self.first_lineno = type_param.lineno
+        self.add_const(self.space.w_None)
+        assert type_param.default_value is not None
+        type_param.default_value.walkabout(self)
         self.emit_op(ops.RETURN_VALUE)
 
 

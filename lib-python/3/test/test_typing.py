@@ -17,13 +17,15 @@ from copy import copy, deepcopy
 
 from typing import Any, NoReturn, Never, assert_never
 from typing import overload, get_overloads, clear_overloads
-from typing import TypeVar, TypeVarTuple, Unpack, AnyStr
+from typing import TypeVar, TypeVarTuple, Unpack, AnyStr, NoDefault
 from typing import T, KT, VT  # Not in __all__.
 from typing import Union, Optional, Literal
 from typing import Tuple, List, Dict, MutableMapping
 from typing import Callable
 from typing import Generic, ClassVar, Final, final, Protocol
-from typing import assert_type, cast, runtime_checkable
+from typing import (
+    assert_type, cast, get_protocol_members, is_protocol, runtime_checkable,
+)
 from typing import get_type_hints
 from typing import get_origin, get_args
 from typing import override
@@ -32,14 +34,14 @@ from typing import reveal_type
 from typing import dataclass_transform
 from typing import no_type_check, no_type_check_decorator
 from typing import Type
-from typing import NamedTuple, NotRequired, Required, TypedDict
+from typing import NamedTuple, NotRequired, ReadOnly, Required, TypedDict
 from typing import IO, TextIO, BinaryIO
 from typing import Pattern, Match
 from typing import Annotated, ForwardRef
 from typing import Self, LiteralString
 from typing import TypeAlias
 from typing import ParamSpec, Concatenate, ParamSpecArgs, ParamSpecKwargs
-from typing import TypeGuard
+from typing import TypeGuard, TypeIs
 import abc
 import textwrap
 import typing
@@ -373,6 +375,31 @@ class LiteralStringTests(BaseTestCase):
         self.assertEqual(get_args(alias_3), (LiteralString,))
 
 class TypeVarTests(BaseTestCase):
+    def test_default(self):
+        self.assertIs(pickle.loads(pickle.dumps(NoDefault)), NoDefault)
+        self.assertEqual(repr(NoDefault), 'typing.NoDefault')
+        T = TypeVar('T')
+        self.assertIs(T.__default__, NoDefault)
+        self.assertFalse(T.has_default())
+
+        T = TypeVar('T', default=int)
+        self.assertIs(T.__default__, int)
+        self.assertTrue(T.has_default())
+
+        U = TypeVar('U', default=list[T])
+        class C(Generic[T, U]):
+            pass
+        self.assertEqual(C[str].__args__, (str, list[str]))
+        alias = typing.TypeAliasType(
+            'Alias', tuple[T, U], type_params=(T, U))
+        self.assertEqual(alias[str].__args__, (str, list[str]))
+
+    def test_default_parameter_order(self):
+        T = TypeVar('T', default=int)
+        U = TypeVar('U')
+        with self.assertRaises(TypeError):
+            Generic[T, U]
+
     def test_basic_plain(self):
         T = TypeVar('T')
         # T equals itself.
@@ -1037,6 +1064,11 @@ class UnpackTests(BaseTestCase):
 
 
 class TypeVarTupleTests(BaseTestCase):
+    def test_default(self):
+        Ts = TypeVarTuple('Ts', default=Unpack[tuple[int, str]])
+        self.assertEqual(Ts.__default__, Unpack[tuple[int, str]])
+        self.assertTrue(Ts.has_default())
+        self.assertFalse(TypeVarTuple('Us').has_default())
 
     def test_name(self):
         Ts = TypeVarTuple('Ts')
@@ -2629,6 +2661,20 @@ class HasCallProtocol(Protocol):
 
 
 class ProtocolTests(BaseTestCase):
+    def test_protocol_introspection(self):
+        class Base(Protocol):
+            x: int
+
+        class Child(Base, Protocol):
+            def meth(self):
+                ...
+
+        self.assertTrue(is_protocol(Base))
+        self.assertFalse(is_protocol(object))
+        self.assertEqual(get_protocol_members(Child), {'x', 'meth'})
+        with self.assertRaises(TypeError):
+            get_protocol_members(object)
+
     def test_basic_protocol(self):
         @runtime_checkable
         class P(Protocol):
@@ -5284,6 +5330,8 @@ class GenericTests(BaseTestCase):
 class ClassVarTests(BaseTestCase):
 
     def test_basics(self):
+        ClassVar[Final[int]]
+        Final[ClassVar[int]]
         with self.assertRaises(TypeError):
             ClassVar[int, str]
         with self.assertRaises(TypeError):
@@ -7655,33 +7703,25 @@ class TypedDictTests(BaseTestCase):
         self.assertIsInstance(Emp.__optional_keys__, frozenset)
 
     def test_basics_keywords_syntax(self):
-        with self.assertWarns(DeprecationWarning):
-            Emp = TypedDict('Emp', name=str, id=int)
-        self.assertIsSubclass(Emp, dict)
-        self.assertIsSubclass(Emp, typing.MutableMapping)
-        self.assertNotIsSubclass(Emp, collections.abc.Sequence)
-        jim = Emp(name='Jim', id=1)
-        self.assertIs(type(jim), dict)
-        self.assertEqual(jim['name'], 'Jim')
-        self.assertEqual(jim['id'], 1)
-        self.assertEqual(Emp.__name__, 'Emp')
-        self.assertEqual(Emp.__module__, __name__)
-        self.assertEqual(Emp.__bases__, (dict,))
-        self.assertEqual(Emp.__annotations__, {'name': str, 'id': int})
-        self.assertEqual(Emp.__total__, True)
+        with self.assertRaises(TypeError):
+            TypedDict('Emp', name=str, id=int)
 
     def test_typeddict_special_keyword_names(self):
-        with self.assertWarns(DeprecationWarning):
-            TD = TypedDict("TD", cls=type, self=object, typename=str, _typename=int, fields=list, _fields=dict)
-        self.assertEqual(TD.__name__, 'TD')
-        self.assertEqual(TD.__annotations__, {'cls': type, 'self': object, 'typename': str, '_typename': int, 'fields': list, '_fields': dict})
-        a = TD(cls=str, self=42, typename='foo', _typename=53, fields=[('bar', tuple)], _fields={'baz', set})
-        self.assertEqual(a['cls'], str)
-        self.assertEqual(a['self'], 42)
-        self.assertEqual(a['typename'], 'foo')
-        self.assertEqual(a['_typename'], 53)
-        self.assertEqual(a['fields'], [('bar', tuple)])
-        self.assertEqual(a['_fields'], {'baz', set})
+        with self.assertRaises(TypeError):
+            TypedDict(
+                "TD", cls=type, self=object, typename=str,
+                _typename=int, fields=list, _fields=dict)
+
+    def test_readonly_keys(self):
+        class TD(TypedDict):
+            x: ReadOnly[int]
+            y: NotRequired[ReadOnly[str]]
+            z: Required[Annotated[ReadOnly[bytes], "metadata"]]
+
+        self.assertEqual(TD.__readonly_keys__, {'x', 'y', 'z'})
+        self.assertEqual(TD.__mutable_keys__, set())
+        self.assertEqual(TD.__required_keys__, {'x', 'z'})
+        self.assertEqual(TD.__optional_keys__, {'y'})
 
     def test_typeddict_create_errors(self):
         with self.assertRaises(TypeError):
@@ -8312,15 +8352,8 @@ class IOTests(BaseTestCase):
         self.assertEqual(a.__parameters__, ())
 
     def test_io_submodule(self):
-        with warnings.catch_warnings(record=True) as w:
-            warnings.filterwarnings("default", category=DeprecationWarning)
-            from typing.io import IO, TextIO, BinaryIO, __all__, __name__
-            self.assertIs(IO, typing.IO)
-            self.assertIs(TextIO, typing.TextIO)
-            self.assertIs(BinaryIO, typing.BinaryIO)
-            self.assertEqual(set(__all__), set(['IO', 'TextIO', 'BinaryIO']))
-            self.assertEqual(__name__, 'typing.io')
-            self.assertEqual(len(w), 1)
+        with self.assertRaises(ModuleNotFoundError):
+            from typing.io import IO
 
 
 class RETests(BaseTestCase):
@@ -8367,25 +8400,12 @@ class RETests(BaseTestCase):
         self.assertEqual(repr(Match[bytes]), 'typing.Match[bytes]')
 
     def test_re_submodule(self):
-        with warnings.catch_warnings(record=True) as w:
-            warnings.filterwarnings("default", category=DeprecationWarning)
-            from typing.re import Match, Pattern, __all__, __name__
-            self.assertIs(Match, typing.Match)
-            self.assertIs(Pattern, typing.Pattern)
-            self.assertEqual(set(__all__), set(['Match', 'Pattern']))
-            self.assertEqual(__name__, 'typing.re')
-            self.assertEqual(len(w), 1)
+        with self.assertRaises(ModuleNotFoundError):
+            from typing.re import Match
 
     def test_re_submodule_access_basics(self):
-        with warnings.catch_warnings():
-            warnings.filterwarnings("error", category=DeprecationWarning)
+        with self.assertRaises(ImportError):
             from typing import re
-            self.assertIsInstance(re.__doc__, str)
-            self.assertEqual(re.__name__, "typing.re")
-            self.assertIsInstance(re.__dict__, types.MappingProxyType)
-
-        with self.assertWarns(DeprecationWarning):
-            re.Match
 
     def test_cannot_subclass(self):
         with self.assertRaisesRegex(
@@ -8883,6 +8903,11 @@ class TypeAliasTests(BaseTestCase):
 
 
 class ParamSpecTests(BaseTestCase):
+    def test_default(self):
+        P = ParamSpec('P', default=[int, str])
+        self.assertEqual(P.__default__, [int, str])
+        self.assertTrue(P.has_default())
+        self.assertFalse(ParamSpec('Q').has_default())
 
     def test_basic_plain(self):
         P = ParamSpec('P')
@@ -9343,6 +9368,12 @@ class ConcatenateTests(BaseTestCase):
         self.assertEqual(C[...], Concatenate[int, ...])
 
 class TypeGuardTests(BaseTestCase):
+    def test_type_is(self):
+        self.assertEqual(repr(TypeIs), 'typing.TypeIs')
+        self.assertEqual(get_args(TypeIs[int]), (int,))
+        with self.assertRaises(TypeError):
+            TypeIs[int, str]
+
     def test_basics(self):
         TypeGuard[int]  # OK
 
