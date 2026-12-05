@@ -398,6 +398,22 @@ def _get_version():
     return unverified_lib.sqlite3_libversion_number()
 
 
+MIN_SQLITE_VERSION = 3015002
+
+
+def _check_version(version):
+    if version < MIN_SQLITE_VERSION:
+        raise RuntimeError(
+            "SQLite 3.15.2 or newer is required to build sqlite3; "
+            "found %d.%d.%d" % (
+                version // 1000000,
+                version // 1000 % 1000,
+                version % 1000,
+            )
+        )
+    return version
+
+
 if _has_load_extension():
     _ffi.cdef("int sqlite3_enable_load_extension(sqlite3 *db, int onoff);")
     _ffi.cdef("int sqlite3_load_extension(sqlite3 *db, const char *, "
@@ -412,7 +428,7 @@ int sqlite3_backup_remaining(sqlite3_backup *p);
 int sqlite3_backup_pagecount(sqlite3_backup *p);
 """)
 
-SQLITE3_VERSION = _get_version()
+SQLITE3_VERSION = _check_version(_get_version())
 if SQLITE3_VERSION >= 3008003:
     _ffi.cdef("""
         #define SQLITE_DETERMINISTIC ...
