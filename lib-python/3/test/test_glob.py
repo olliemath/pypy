@@ -1,5 +1,6 @@
 import glob
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -387,6 +388,26 @@ class GlobTests(unittest.TestCase):
             p = os.path.join(p, 'd')
             for it in iters:
                 self.assertEqual(next(it), p)
+
+    def test_translate(self):
+        translate = lambda pattern: glob.translate(pattern, seps="/")
+        self.assertEqual(translate("foo"), r"(?s:foo)\Z")
+        self.assertEqual(translate("foo/bar"), r"(?s:foo/bar)\Z")
+        self.assertEqual(translate("*"), r"(?s:[^/.][^/]*)\Z")
+        self.assertEqual(translate("?"), r"(?s:(?!\.)[^/])\Z")
+        self.assertEqual(
+            glob.translate("**/*", recursive=True, seps="/"),
+            r"(?s:(?:[^/.][^/]*/)*[^/.][^/]*)\Z")
+
+    def test_translate_hidden_recursive(self):
+        match = re.compile(
+            glob.translate("**", recursive=True, include_hidden=True)).match
+        self.assertIsNotNone(match("foo"))
+        self.assertIsNotNone(match(os.path.join("foo", ".bar")))
+        match = re.compile(glob.translate("**", recursive=True)).match
+        self.assertIsNotNone(match("foo"))
+        self.assertIsNone(match(os.path.join(".foo", "bar")))
+        self.assertIsNone(match(os.path.join("foo", ".bar")))
 
 
 @skip_unless_symlink

@@ -195,6 +195,12 @@ class CommonTestMixin_v6(CommonTestMixin):
 class AddressTestCase_v4(BaseTestCase, CommonTestMixin_v4):
     factory = ipaddress.IPv4Address
 
+    def test_ipv6_mapped(self):
+        address = self.factory("192.0.2.128")
+        self.assertEqual(address.ipv6_mapped,
+                         ipaddress.IPv6Address("::ffff:c000:280"))
+        self.assertEqual(address.ipv6_mapped.ipv4_mapped, address)
+
     def test_format(self):
         v4 = ipaddress.IPv4Address("1.2.3.42")
         v4_pairs  = [
@@ -1089,6 +1095,14 @@ class IpaddrUnitTest(unittest.TestCase):
             '2001:658:22a:cafe:200:0:0:1%scope/64')
         self.ipv6_scoped_network = ipaddress.IPv6Network('2001:658:22a:cafe::%scope/64')
         self.ipv6_with_ipv4_part = ipaddress.IPv6Interface('::1.2.3.4')
+
+    def test_single_host_network_iterators(self):
+        ipv4 = ipaddress.IPv4Network("192.0.2.1/32")
+        ipv6 = ipaddress.IPv6Network("2001:db8::1/128")
+        hosts = ipv4.hosts()
+        self.assertIs(iter(hosts), hosts)
+        self.assertEqual(list(ipv4.hosts()), [ipv4.network_address])
+        self.assertEqual(list(ipv6.hosts()), [ipv6.network_address])
 
     def testRepr(self):
         self.assertEqual("IPv4Interface('1.2.3.4/32')",

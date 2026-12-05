@@ -28,6 +28,45 @@ class TestCopy(unittest.TestCase):
         y = copy.copy(x)
         self.assertEqual(x, y)
 
+    def test_replace_protocol(self):
+        from collections import namedtuple
+        from dataclasses import dataclass
+        from datetime import date
+        from inspect import Parameter, Signature
+        from types import SimpleNamespace
+
+        Point = namedtuple("Point", "x y")
+        point = Point(1, 2)
+        self.assertEqual(copy.replace(point, x=3), Point(3, 2))
+
+        @dataclass(frozen=True)
+        class Record:
+            value: int
+        self.assertEqual(copy.replace(Record(1), value=2), Record(2))
+
+        self.assertEqual(copy.replace(date(2020, 1, 1), year=2021),
+                         date(2021, 1, 1))
+
+        parameter = Parameter("value", Parameter.POSITIONAL_ONLY)
+        replaced_parameter = copy.replace(parameter, default=42)
+        self.assertEqual(replaced_parameter.name, "value")
+        self.assertEqual(replaced_parameter.default, 42)
+        signature = Signature([parameter], return_annotation=int)
+        self.assertIs(copy.replace(signature, return_annotation=str)
+                      .return_annotation, str)
+
+        if hasattr(SimpleNamespace, "__replace__"):
+            namespace = SimpleNamespace(a=1, b=2)
+            replaced_namespace = copy.replace(namespace, a=3, c=4)
+            self.assertEqual(vars(replaced_namespace),
+                             {"a": 3, "b": 2, "c": 4})
+            self.assertEqual(vars(namespace), {"a": 1, "b": 2})
+
+        class Unsupported:
+            pass
+        with self.assertRaisesRegex(TypeError, "does not support"):
+            copy.replace(Unsupported())
+
     def test_copy_copy(self):
         class C(object):
             def __init__(self, foo):

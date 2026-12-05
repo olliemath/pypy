@@ -193,6 +193,13 @@ SimpleNamespace(**kwargs)"""
             return self.__dict__ != other.__dict__
         return NotImplemented
 
+    def __replace__(self, /, **kwargs):
+        if not kwargs:
+            return type(self)(**self.__dict__)
+        result = self.__dict__.copy()
+        result.update(kwargs)
+        return type(self)(**result)
+
 sns_recurse = set()
 
 # This class is not exposed in sys, but by the types module.

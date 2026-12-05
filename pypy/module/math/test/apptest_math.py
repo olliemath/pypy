@@ -2,6 +2,17 @@ import pytest
 import math
 import sys
 
+
+def test_fma():
+    a = float.fromhex('0x1p-50')
+    assert math.fma(a - 1.0, a + 1.0, 1.0) == a * a
+    assert math.isnan(math.fma(math.nan, 1.0, 2.0))
+    with pytest.raises(ValueError):
+        math.fma(math.inf, 0.0, 1.0)
+    with pytest.raises(OverflowError):
+        math.fma(float.fromhex('0x1p512'), float.fromhex('0x1p512'), 0.0)
+
+
 def test_product():
     assert math.prod([1, 2, 3]) == 6
     assert math.prod([1, 2, 3], start=0.5) == 3.0

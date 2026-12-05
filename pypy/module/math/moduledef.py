@@ -22,6 +22,7 @@ class Module(MixedModule):
        'pow'            : 'interp_math.pow',
        'cosh'           : 'interp_math.cosh',
        'copysign'       : 'interp_math.copysign',
+       'fma'            : 'interp_math.fma',
        'ldexp'          : 'interp_math.ldexp',
        'hypot'          : 'interp_math.hypot',
        'dist'           : 'interp_math.dist',

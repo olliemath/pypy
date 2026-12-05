@@ -545,6 +545,23 @@ class BaseXYTestCase(unittest.TestCase):
         self.check_other_types(base64.b85encode, b"www.python.org",
                                b'cXxL#aCvlSZ*DGca%T')
 
+    def test_z85_roundtrip(self):
+        vectors = {
+            b'': b'',
+            b'www.python.org': b'CxXl-AcVLsz/dgCA+t',
+            b'no padding..': b'zF{UpvpS[.zF7NO',
+            b'\xff': b'@@',
+            b'\xff\xff\xff\xff': b'%nSc0',
+        }
+        for raw, encoded in vectors.items():
+            self.assertEqual(base64.z85encode(raw), encoded)
+            self.assertEqual(base64.z85decode(encoded), raw)
+            self.assertEqual(base64.z85decode(encoded.decode("ascii")), raw)
+        self.check_other_types(base64.z85encode, b"www.python.org",
+                               b'CxXl-AcVLsz/dgCA+t')
+        self.check_other_types(base64.z85decode, b'CxXl-AcVLsz/dgCA+t',
+                               b'www.python.org')
+
     def test_a85decode(self):
         eq = self.assertEqual
 

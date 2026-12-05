@@ -68,6 +68,40 @@ class StdStreamTest(unittest.TestCase):
                 self.assertRegex(mocked_stderr.getvalue(), r'usage:')
 
 
+class DeprecatedArgumentsTest(unittest.TestCase):
+    def test_deprecated_optional(self):
+        parser = argparse.ArgumentParser(prog="prog")
+        parser.add_argument("--old", action="append", deprecated=True)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            args = parser.parse_args(["--old", "one", "--old", "two"])
+        self.assertEqual(args.old, ["one", "two"])
+        self.assertEqual(
+            stderr.getvalue(), "prog: warning: option '--old' is deprecated\n")
+
+    def test_deprecated_positional(self):
+        parser = argparse.ArgumentParser(prog="prog")
+        parser.add_argument("old", nargs="?", deprecated=True)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            parser.parse_args(["value"])
+        self.assertEqual(
+            stderr.getvalue(),
+            "prog: warning: argument 'old' is deprecated\n")
+
+    def test_deprecated_subparser_and_alias(self):
+        parser = argparse.ArgumentParser(prog="prog")
+        subparsers = parser.add_subparsers()
+        subparsers.add_parser("old", aliases=["legacy"], deprecated=True)
+        for command in ("old", "legacy"):
+            with self.subTest(command=command):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    parser.parse_args([command])
+                self.assertIn("command '%s' is deprecated" % command,
+                              stderr.getvalue())
+
+
 class TestCase(unittest.TestCase):
 
     def setUp(self):
@@ -5443,7 +5477,8 @@ class TestStrings(TestCase):
         string = (
             "Action(option_strings=['--foo', '-a', '-b'], dest='b', "
             "nargs='+', const=None, default=42, type='int', "
-            "choices=[1, 2, 3], required=False, help='HELP', metavar='METAVAR')")
+            "choices=[1, 2, 3], required=False, help='HELP', "
+            "metavar='METAVAR', deprecated=False)")
         self.assertStringEqual(option, string)
 
     def test_argument(self):
@@ -5460,7 +5495,8 @@ class TestStrings(TestCase):
         string = (
             "Action(option_strings=[], dest='x', nargs='?', "
             "const=None, default=2.5, type=%r, choices=[0.5, 1.5, 2.5], "
-            "required=True, help='H HH H', metavar='MV MV MV')" % float)
+            "required=True, help='H HH H', metavar='MV MV MV', "
+            "deprecated=False)" % float)
         self.assertStringEqual(argument, string)
 
     def test_namespace(self):

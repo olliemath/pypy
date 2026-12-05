@@ -2974,6 +2974,8 @@ class Parameter:
 
         return type(self)(name, kind, default=default, annotation=annotation)
 
+    __replace__ = replace
+
     def __str__(self):
         kind = self.kind
         formatted = self._name
@@ -3255,6 +3257,8 @@ class Signature:
 
         return type(self)(parameters,
                           return_annotation=return_annotation)
+
+    __replace__ = replace
 
     def _hash_basis(self):
         params = tuple(param for param in self.parameters.values()

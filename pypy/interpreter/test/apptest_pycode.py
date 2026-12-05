@@ -30,6 +30,18 @@ def test_replace_co_qualname():
     co2 = co.replace(co_qualname="abc")
     assert co2.co_qualname == "abc"
 
+
+def test_copy_replace_code():
+    import copy
+
+    def function():
+        return 1
+
+    replaced = copy.replace(function.__code__, co_name="renamed")
+    assert replaced is not function.__code__
+    assert replaced.co_name == "renamed"
+
+
 def test_attributes():
     def f(): pass
     def g(x, *y, **z): "docstring"

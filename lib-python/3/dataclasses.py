@@ -1074,6 +1074,8 @@ def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
                                     slots,
                           ))
 
+    _set_new_attribute(cls, '__replace__', _replace)
+
     # Get the fields as a list, and include only real fields.  This is
     # used in all of the following methods.
     field_list = [f for f in fields.values() if f._field_type is _FIELD]
@@ -1557,7 +1559,10 @@ def replace(obj, /, **changes):
 
     if not _is_dataclass_instance(obj):
         raise TypeError("replace() should be called on dataclass instances")
+    return _replace(obj, **changes)
 
+
+def _replace(obj, /, **changes):
     # It's an error to have init=False fields in 'changes'.
     # If a field is not in 'changes', read its value from the provided obj.
 

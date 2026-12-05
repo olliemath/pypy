@@ -72,6 +72,23 @@ def copysign(space, w_x, w_y):
     y = _get_double(space, w_y)
     return space.newfloat(math.copysign(x, y))
 
+
+def fma(space, w_x, w_y, w_z):
+    """Return x * y + z with a single rounding."""
+    x = _get_double(space, w_x)
+    y = _get_double(space, w_y)
+    z = _get_double(space, w_z)
+    result = rfloat.fma(x, y, z)
+    if math.isnan(result):
+        if not math.isnan(x) and not math.isnan(y) and not math.isnan(z):
+            raise oefmt(space.w_ValueError, "invalid operation in fma")
+    elif math.isinf(result):
+        if (rfloat.isfinite(x) and rfloat.isfinite(y) and
+                rfloat.isfinite(z)):
+            raise oefmt(space.w_OverflowError, "overflow in fma")
+    return space.newfloat(result)
+
+
 def isinf(space, w_x):
     """Return True if x is infinity."""
     return space.newbool(math.isinf(_get_double(space, w_x)))

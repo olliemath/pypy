@@ -3061,6 +3061,43 @@ class TestNormalDistC(unittest.TestCase, TestNormalDist):
         sys.modules['statistics'] = statistics
 
 
+class KernelDensityTests(unittest.TestCase):
+    def test_kde_pdf_and_cdf(self):
+        normal = statistics.kde([0.0], 1.0)
+        self.assertAlmostEqual(normal(0.0), 1 / math.sqrt(2 * math.pi))
+        self.assertEqual(statistics.kde([0.0], 1.0, cumulative=True)(0.0),
+                         0.5)
+
+        compact = statistics.kde([0.0], 1.0, kernel="triangular")
+        self.assertEqual(compact(-2.0), 0.0)
+        self.assertEqual(statistics.kde(
+            [0.0], 1.0, kernel="triangular", cumulative=True)(-2.0), 0.0)
+        self.assertAlmostEqual(
+            statistics.kde([0.0], 1.0,
+                           kernel="triangular", cumulative=True)(0.0),
+            0.5)
+
+    def test_kde_random_reproducible_and_valid(self):
+        sample = [-2.1, -1.3, -0.4, 1.9, 5.1, 6.2]
+        rand1 = statistics.kde_random(sample, 1.5, seed=8675309)
+        rand2 = statistics.kde_random(sample, 1.5, seed=8675309)
+        self.assertEqual([rand1() for _ in range(10)],
+                         [rand2() for _ in range(10)])
+        compact = statistics.kde_random(
+            sample, 1.5, kernel="rectangular", seed=1)
+        for _ in range(20):
+            self.assertTrue(min(sample) - 1.5 <= compact()
+                            <= max(sample) + 1.5)
+
+    def test_kde_errors(self):
+        with self.assertRaises(statistics.StatisticsError):
+            statistics.kde([], 1.0)
+        with self.assertRaises(statistics.StatisticsError):
+            statistics.kde([1], 0.0)
+        with self.assertRaises(statistics.StatisticsError):
+            statistics.kde([1], 1.0, "unknown")
+
+
 # === Run tests ===
 
 def load_tests(loader, tests, ignore):

@@ -768,6 +768,10 @@ class AppTestSysModulePortedFromCPython:
         import sys
         SimpleNamespace = type(sys.implementation)
         ns = SimpleNamespace(x=1, y=2, w=3)
+        import copy
+        replaced = copy.replace(ns, y=20, z=4)
+        assert replaced.__dict__ == dict(x=1, y=20, w=3, z=4)
+        assert ns.__dict__ == dict(x=1, y=2, w=3)
         #
         ns.z = 4
         assert ns.__dict__ == dict(x=1, y=2, w=3, z=4)

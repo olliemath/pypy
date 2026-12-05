@@ -47,6 +47,10 @@ math_cbrt = rffi.llexternal('cbrt', [rffi.DOUBLE], rffi.DOUBLE,
                             save_err=rffi.RFFI_FULL_ERRNO_ZERO,
                             compilation_info=CConfig._compilation_info_)
 
+math_fma = rffi.llexternal('fma', [rffi.DOUBLE, rffi.DOUBLE, rffi.DOUBLE],
+                          rffi.DOUBLE,
+                          compilation_info=CConfig._compilation_info_)
+
 globals().update(rffi_platform.configure(CConfig))
 
 INVALID_MSG = "could not convert string to float"
@@ -618,3 +622,8 @@ def cbrt(x):
     r = math_cbrt(x)
     _error_check_errno_unary_math(x, r, can_overflow=True)
     return r
+
+
+def fma(x, y, z):
+    "Return x * y + z with a single rounding."
+    return math_fma(x, y, z)
