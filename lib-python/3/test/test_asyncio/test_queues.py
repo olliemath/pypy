@@ -72,6 +72,50 @@ class QueueBasicTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, await q.get())
         self.assertTrue(q.empty())
 
+    async def test_shutdown(self):
+        queue = asyncio.Queue(maxsize=1)
+        putter = asyncio.create_task(queue.put(1))
+        await asyncio.sleep(0)
+        queue.shutdown()
+        await putter
+        with self.assertRaises(asyncio.QueueShutDown):
+            await queue.put(2)
+        self.assertEqual(await queue.get(), 1)
+        with self.assertRaises(asyncio.QueueShutDown):
+            await queue.get()
+
+    async def test_shutdown_unblocks_waiters(self):
+        queue = asyncio.Queue(maxsize=1)
+        queue.put_nowait(1)
+        putter = asyncio.create_task(queue.put(2))
+        getter = asyncio.create_task(queue.get())
+        await asyncio.sleep(0)
+        self.assertFalse(putter.done())
+        self.assertEqual(await getter, 1)
+        queue.shutdown()
+        with self.assertRaises(asyncio.QueueShutDown):
+            await putter
+
+        empty = asyncio.Queue()
+        waiter = asyncio.create_task(empty.get())
+        await asyncio.sleep(0)
+        empty.shutdown()
+        with self.assertRaises(asyncio.QueueShutDown):
+            await waiter
+
+    async def test_shutdown_immediate(self):
+        queue = asyncio.Queue()
+        queue.put_nowait(1)
+        queue.put_nowait(2)
+        joiner = asyncio.create_task(queue.join())
+        await asyncio.sleep(0)
+        self.assertFalse(joiner.done())
+        queue.shutdown(immediate=True)
+        await joiner
+        self.assertTrue(queue.empty())
+        with self.assertRaises(asyncio.QueueShutDown):
+            queue.get_nowait()
+
     async def test_full(self):
         q = asyncio.Queue()
         self.assertFalse(q.full())

@@ -852,6 +852,26 @@ class BaseEventLoopTests(test_utils.TestCase):
             loop.run_until_complete(task)
             loop.close()
 
+    def test_custom_task_factory_kwargs(self):
+        received = {}
+
+        def task_factory(loop, coro, **kwargs):
+            received.update(kwargs)
+            return asyncio.Task(coro, loop=loop, **kwargs)
+
+        async def test():
+            pass
+
+        loop = asyncio.new_event_loop()
+        loop.set_task_factory(task_factory)
+        task = loop.create_task(test(), name='named', eager_start=True)
+        try:
+            self.assertEqual(task.get_name(), 'named')
+            self.assertTrue(received["eager_start"])
+        finally:
+            loop.run_until_complete(task)
+            loop.close()
+
     def test_run_forever_keyboard_interrupt(self):
         # Python issue #22601: ensure that the temporary task created by
         # run_forever() consumes the KeyboardInterrupt and so don't log

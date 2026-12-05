@@ -135,7 +135,8 @@ class TestServer2(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(task1.done())
 
         # active count != 0, not closed: should block
-        srv._attach()
+        transport = object()
+        srv._attach(transport)
         task2 = asyncio.create_task(srv.wait_closed())
         await asyncio.sleep(0)
         self.assertFalse(task1.done())
@@ -150,7 +151,7 @@ class TestServer2(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(task2.done())
         self.assertFalse(task3.done())
 
-        srv._detach()
+        srv._detach(transport)
         # active count == 0, closed: should unblock
         await task1
         await task2
@@ -168,11 +169,44 @@ class TestServer2(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(srv.wait_closed())
         await asyncio.sleep(0)
         self.assertFalse(task.done())
-        srv._attach()
+        transport = object()
+        srv._attach(transport)
         loop = asyncio.get_running_loop()
         loop.call_soon(srv.close)
-        loop.call_soon(srv._detach)
+        loop.call_soon(srv._detach, transport)
         await srv.wait_closed()
+
+    async def test_close_clients(self):
+        class Transport:
+            closed = False
+            aborted = False
+
+            def close(self):
+                self.closed = True
+
+            def abort(self):
+                self.aborted = True
+
+        server = await asyncio.start_server(lambda r, w: None,
+                                           socket_helper.HOSTv4, 0)
+        self.addCleanup(server.close)
+        transport = Transport()
+        server._attach(transport)
+        server.close()
+        server.close_clients()
+        self.assertTrue(transport.closed)
+        server._detach(transport)
+        await server.wait_closed()
+
+        server2 = await asyncio.start_server(lambda r, w: None,
+                                            socket_helper.HOSTv4, 0)
+        transport = Transport()
+        server2._attach(transport)
+        server2.abort_clients()
+        self.assertTrue(transport.aborted)
+        server2._detach(transport)
+        server2.close()
+        await server2.wait_closed()
 
 
 

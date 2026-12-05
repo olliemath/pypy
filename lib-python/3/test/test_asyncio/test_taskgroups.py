@@ -758,10 +758,7 @@ class BaseTestTaskGroup:
                 await asyncio.sleep(1)
             except asyncio.CancelledError:
                 with self.assertRaises(RuntimeError):
-                    g.create_task(c1 := coro1())
-                # We still have to await c1 to avoid a warning
-                with self.assertRaises(ZeroDivisionError):
-                    await c1
+                    g.create_task(coro1())
 
         with self.assertRaises(ExceptionGroup) as cm:
             async with taskgroups.TaskGroup() as g:
@@ -823,16 +820,12 @@ class BaseTestTaskGroup:
         coro = asyncio.sleep(0)
         with self.assertRaisesRegex(RuntimeError, "is finished"):
             tg.create_task(coro)
-        # We still have to await coro to avoid a warning
-        await coro
 
     async def test_taskgroup_not_entered(self):
         tg = taskgroups.TaskGroup()
         coro = asyncio.sleep(0)
         with self.assertRaisesRegex(RuntimeError, "has not been entered"):
             tg.create_task(coro)
-        # We still have to await coro to avoid a warning
-        await coro
 
     async def test_taskgroup_without_parent_task(self):
         tg = taskgroups.TaskGroup()
@@ -841,8 +834,42 @@ class BaseTestTaskGroup:
         coro = asyncio.sleep(0)
         with self.assertRaisesRegex(RuntimeError, "has not been entered"):
             tg.create_task(coro)
-        # We still have to await coro to avoid a warning
-        await coro
+
+    async def test_cancelling_level_preserved(self):
+        async def raise_after(t, exception):
+            await asyncio.sleep(t)
+            raise exception()
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                group.create_task(raise_after(0.0, RuntimeError))
+        except* RuntimeError:
+            pass
+        self.assertEqual(asyncio.current_task().cancelling(), 0)
+
+    async def test_nested_groups_both_cancelled(self):
+        async def raise_after(t, exception):
+            await asyncio.sleep(t)
+            raise exception()
+
+        try:
+            async with asyncio.TaskGroup() as outer_group:
+                try:
+                    async with asyncio.TaskGroup() as inner_group:
+                        inner_group.create_task(
+                            raise_after(0, RuntimeError))
+                        outer_group.create_task(
+                            raise_after(0, ValueError))
+                except* RuntimeError:
+                    pass
+                else:
+                    self.fail("RuntimeError not raised")
+            self.assertEqual(asyncio.current_task().cancelling(), 1)
+        except* ValueError:
+            pass
+        else:
+            self.fail("ValueError not raised")
+        self.assertEqual(asyncio.current_task().cancelling(), 0)
 
     @support.impl_detail("cpython gc skips locals in frame", pypy=False)
     async def test_exception_refcycles_direct(self):
