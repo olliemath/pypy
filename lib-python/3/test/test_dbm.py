@@ -155,6 +155,16 @@ class AnyDBMTestCase:
             self.assertNotIn(b'xxx', d)
             self.assertRaises(KeyError, lambda: d[b'xxx'])
 
+    def test_clear(self):
+        with dbm.open(_fname, 'c') as db:
+            pairs = [(b'a', b'b'), (b'1234', b'5678')]
+            for key, value in pairs:
+                db[key] = value
+            db.clear()
+            self.assertEqual(len(db), 0)
+            for key, unused in pairs:
+                self.assertNotIn(key, db)
+
     def setUp(self):
         self.addCleanup(setattr, dbm, '_defaultmod', dbm._defaultmod)
         dbm._defaultmod = self.module

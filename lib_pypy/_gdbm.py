@@ -57,6 +57,16 @@ class gdbm(object):
                 self.__size = len(self.__keys())
             return self.__size
 
+    def clear(self):
+        with _lock:
+            self.__check_closed()
+            for key in self.__keys():
+                res = lib.gdbm_delete(self.__ll_dbm, _fromstr(key))
+                if res < 0:
+                    if lib.gdbm_errno != lib.GDBM_ITEM_NOT_FOUND:
+                        self.__raise_from_errno()
+            self.__size = 0
+
     def __setitem__(self, key, value):
         with _lock:
             self.__check_closed()

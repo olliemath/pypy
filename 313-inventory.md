@@ -83,7 +83,7 @@ for behavior review.
 
 | ID | Complexity | Origin / module family | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SL-01 | medium | 3.13 new `dbm.sqlite3`, default dbm backend and clear methods | test-only | stdlib | 3.13 `dbm`; `Lib/dbm/` | `lib-python/3/dbm/`, sqlite optional dependency tests | Port CPython dbm suite with backend selection, transactions, clear and unavailable-sqlite cases |
+| SL-01 | medium | 3.13 new `dbm.sqlite3`, default dbm backend and clear methods | implemented | stdlib | 3.13 `dbm`; `Lib/dbm/` | `lib-python/3/dbm/`, sqlite optional dependency tests | SQLite is the default new backend with `whichdb` detection; all backends support `clear`, and read/write, read-only, corruption and missing-file cases are covered |
 | SL-02 | medium | 3.13 new APIs in `argparse`, `base64`, `copy`, `glob`, `ipaddress`, `math`, `statistics` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/*.py` | corresponding `lib-python/3` files and tests | Port each named new API and direct edge-case tests; include `copy.replace` object protocols |
 | SL-03 | medium | 3.13 `array('w')`, `MutableSequence` behavior and `re` naming | test-only | stdlib + runtime | 3.13 `array`, `re`; `Modules/arraymodule.c`, `Lib/re/` | array module, stdlib `re`, `test_array` / `test_re` | Port type-code, clear/registration and `PatternError` compatibility tests |
 | SL-04 | high | 3.13 asyncio queue shutdown, server close, TaskGroup cancellation and task-factory behavior | test-only | stdlib | 3.13 `asyncio`; `Lib/asyncio/`, `Lib/test/test_asyncio/` | `lib-python/3/asyncio/` and matching tests | Port the 3.13 regression groups, with race-focused tests and platform-aware skips |

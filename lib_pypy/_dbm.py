@@ -67,6 +67,10 @@ class _dbm(object):
     def __len__(self):
         return len(self.keys())
 
+    def clear(self):
+        for key in self.keys():
+            del self[key]
+
     def __getitem__(self, key):
         value = self.get(key)
         if value is None:
