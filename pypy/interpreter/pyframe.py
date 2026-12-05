@@ -902,6 +902,9 @@ class PyFrame(W_Root):
                 if gen.running:
                     raise oefmt(space.w_RuntimeError,
                                 "cannot clear an executing frame")
+                if self.last_instr >= 0:
+                    raise oefmt(space.w_RuntimeError,
+                                "cannot clear a suspended frame")
                 gen._finalize_()
                 from pypy.interpreter.generator import AsyncGenerator
                 if gen.frame is self and not isinstance(gen, AsyncGenerator):

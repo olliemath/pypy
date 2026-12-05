@@ -839,15 +839,15 @@ def test_classmethod_of_other_descriptor():
         @classmethod
         @decorator
         def outer(cls):
-            # Raised TypeError with a message saying that the 'Wrapper'
-            # object is not callable.
             assert cls is Class
             return 'eggs'
 
     assert Class.inner() == 'spam'
-    assert Class.outer() == 'eggs'
     assert Class().inner() == 'spam'
-    assert Class().outer() == 'eggs'
+    with pytest.raises(TypeError):
+        Class.outer()
+    with pytest.raises(TypeError):
+        Class().outer()
 
 def test_classmethod_classmethod():
     class A:
@@ -855,7 +855,23 @@ def test_classmethod_classmethod():
         @classmethod
         def f(cls):
             return cls
-    assert A().f() is A
+    with pytest.raises(TypeError):
+        A.f()
+    with pytest.raises(TypeError):
+        A().f()
+
+def test_classmethod_does_not_chain_property_descriptor():
+    class A:
+        @classmethod
+        @property
+        def x(cls):
+            return cls
+
+    bound = A.x
+    assert hasattr(bound, '__func__')
+    assert bound.__self__ is A
+    with pytest.raises(TypeError):
+        bound()
 
 def test_duplicate_key_kwargs():
     def f(**d): pass

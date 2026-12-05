@@ -1167,15 +1167,17 @@ def test_frame_clear():
     assert a1ref() is not None
     assert a2ref() is not None
     assert seen == []
-    frame.clear()
-    assert seen == [42]
+    with raises(RuntimeError) as exc:
+        frame.clear()
+    assert "suspended frame" in str(exc.value)
+    assert seen == []
     gc.collect(); gc.collect()
-    assert a1ref() is None, "locals not cleared"
-    assert a2ref() is None, "stack not cleared"
-    #
-    raises(StopIteration, next, gen)
+    assert a1ref() is not None
+    assert a2ref() is not None
+    gen.close()
+    assert seen == [42]
 
-def test_frame_clear_generator_without_handler():
+def test_frame_clear_generator_unstarted_and_suspended():
     def gen():
         yield 1
     g = gen()
@@ -1186,9 +1188,10 @@ def test_frame_clear_generator_without_handler():
             yield i
     h = loop()
     assert next(h) == 0
-    h.gi_frame.clear()
-    assert next(h, "exhausted") == "exhausted"
-    assert h.gi_frame is None
+    with raises(RuntimeError) as exc:
+        h.gi_frame.clear()
+    assert "suspended frame" in str(exc.value)
+    assert list(h) == [1, 2]
 
 def test_frame_clear_really():
     import sys
