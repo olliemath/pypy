@@ -57,19 +57,11 @@ else:
         'winreg',
     ]
 
-# ----- Linux only -----
-if sys.platform.startswith('linux'):
-    expected_modules += [
-        'crypt',
-    ]
-
-
 # ------------------------------------------------
 
 @pytest.fixture(scope="module", params=expected_modules)
 def modname(request):
     return request.param
 
-@pytest.mark.filterwarnings("ignore:'crypt' is deprecated:DeprecationWarning")
 def test_expected_modules(modname):
     importlib.import_module(modname)

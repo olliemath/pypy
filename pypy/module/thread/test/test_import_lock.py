@@ -17,7 +17,7 @@ class AppTestThread(GenericTestThread):
         done = []
         def f(i):
             print('[ENTER %d]' % i)
-            from imghdr import testall
+            from email import parser
             print('[LEAVE %d]' % i)
             done.append(1)
         for i in range(5):

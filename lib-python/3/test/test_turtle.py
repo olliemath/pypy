@@ -462,6 +462,10 @@ class TestTPen(unittest.TestCase):
 
 
 class TestModuleLevel(unittest.TestCase):
+    def test_removed_settiltangle(self):
+        self.assertFalse(hasattr(turtle, "settiltangle"))
+        self.assertFalse(hasattr(turtle.Turtle, "settiltangle"))
+
     def test_all_signatures(self):
         import inspect
 

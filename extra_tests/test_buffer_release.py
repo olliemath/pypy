@@ -172,20 +172,6 @@ def test_ssl_cadata_bytearray_then_resize():
     assert ctx.cert_store_stats()["x509_ca"] == 1
 
 
-def test_audioop_bytearray_then_resize():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        audioop = pytest.importorskip("audioop")
-    frames = b"\x01\x00\x05\x00\x02\x00\x07\x00"
-    data = bytearray(frames)
-    for func, args in [(audioop.getsample, (2, 1)), (audioop.max, (2,)),
-                       (audioop.rms, (2,)), (audioop.avgpp, (2,)),
-                       (audioop.lin2lin, (2, 1)), (audioop.reverse, (2,)),
-                       (audioop.findfit, (frames[:4],))]:
-        assert func(data, *args) == func(frames, *args)
-    del data[4:]
-
-
 def test_sock_sendall_bytearray_then_resize():
     # big enough for the first send() to be partial
     data = bytearray(b"x" * (8 * 1024 * 1024))

@@ -602,12 +602,11 @@ Connection: close
 
     @unittest.skipUnless(ssl, "ssl module required")
     def test_cafile_and_context(self):
-        context = ssl.create_default_context()
-        with warnings_helper.check_warnings(('', DeprecationWarning)):
-            with self.assertRaises(ValueError):
-                urllib.request.urlopen(
-                    "https://localhost", cafile="/nonexistent/path", context=context
-                )
+        for keyword in ("cafile", "capath", "cadefault"):
+            with self.subTest(keyword=keyword):
+                with self.assertRaises(TypeError):
+                    urllib.request.urlopen(
+                        "https://localhost", **{keyword: True})
 
 
 class urlopen_DataTests(unittest.TestCase):

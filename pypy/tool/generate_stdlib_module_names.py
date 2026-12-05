@@ -50,7 +50,6 @@ MACOS_MODULES = (
 )
 
 LIB_PYPY_MODULES = (
-    'audioop',
     '_codecs_cn',
     '_codecs_hk',
     '_codecs_iso2022',

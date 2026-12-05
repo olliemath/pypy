@@ -269,6 +269,10 @@ class TestEntryPoints(unittest.TestCase):
         """
         EntryPoint('name', 'value', 'group')
 
+    def test_tuple_interface_removed(self):
+        with self.assertRaises(TypeError):
+            self.ep[0]
+
     def test_immutable(self):
         """EntryPoints should be immutable"""
         with self.assertRaises(AttributeError):

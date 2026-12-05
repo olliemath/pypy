@@ -42,7 +42,7 @@ working_modules.update([
     "_multibytecodec", "_continuation", "_cffi_backend",
     "_csv", "_pypyjson", "_posixsubprocess", # "_cppyy", "micronumpy",
     "_jitlog", # "_hpy_universal"
-    # "_hashlib", "crypt"
+    # "_hashlib"
 ])
 
 import rpython.rlib.rvmprof.cintf
@@ -70,7 +70,7 @@ reverse_debugger_disable_modules = set([
 #     check or something)
 if sys.platform == "win32":
     # unix only modules
-    for name in ["crypt", "fcntl", "pwd", "termios", "_minimal_curses",
+    for name in ["fcntl", "pwd", "termios", "_minimal_curses",
                  "_posixsubprocess"]:
         if name in working_modules:
             working_modules.remove(name)

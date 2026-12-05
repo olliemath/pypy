@@ -8,6 +8,8 @@ from test.test_unittest.test_result import BufferedWriter
 
 
 class Test_TestProgram(unittest.TestCase):
+    def test_usage_exit_removed(self):
+        self.assertFalse(hasattr(unittest.TestProgram, "usageExit"))
 
     def test_discovery_from_dotted_path(self):
         loader = unittest.TestLoader()

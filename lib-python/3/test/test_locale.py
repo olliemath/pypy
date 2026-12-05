@@ -7,6 +7,11 @@ import sys
 import codecs
 
 
+class RemovalTests(unittest.TestCase):
+    def test_resetlocale_removed(self):
+        self.assertFalse(hasattr(locale, "resetlocale"))
+
+
 class BaseLocalizedTest(unittest.TestCase):
     #
     # Base class for tests using a real locale

@@ -3,7 +3,6 @@ import py
 html = py.xml.html 
 
 import traceback
-import cgi
 import urllib
 
 views = TBRequestHandler.views
@@ -14,11 +13,11 @@ class URL(object):
     # XXX authentication part is not parsed
 
     def __init__(self, string='', **kw):
-        from urlparse import urlparse
+        from urlparse import parse_qs, urlparse
         for name,value in zip(self.attrs, urlparse(string, 'http')):
             setattr(self, name, value)
         self.__dict__.update(kw)
-        self.query = cgi.parse_qs(self.query)
+        self.query = parse_qs(self.query)
 
     def link_with_options(self, kw):
         nq = {}
