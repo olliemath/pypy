@@ -50,6 +50,17 @@ class MimeTypesTestCase(unittest.TestCase):
         eq(self.db.guess_type("foo.tar.bz2"), ("application/x-tar", "bzip2"))
         eq(self.db.guess_type("foo.tar.xz"), ("application/x-tar", "xz"))
 
+    def test_guess_file_type(self):
+        self.assertEqual(
+            self.db.guess_file_type("dir/image.webp"),
+            ("image/webp", None))
+        self.assertEqual(
+            self.db.guess_file_type("dir/document.rtf"),
+            ("text/rtf", None))
+        self.assertEqual(
+            mimetypes.guess_file_type("file.tar.gz"),
+            ("application/x-tar", "gzip"))
+
     def test_data_urls(self):
         eq = self.assertEqual
         guess_type = self.db.guess_type
@@ -96,7 +107,8 @@ class MimeTypesTestCase(unittest.TestCase):
         with unittest.mock.patch.object(mimetypes, 'open',
                                         return_value=fp) as mock_open:
             mime_dict = mimetypes.read_mime_types(filename)
-            mock_open.assert_called_with(filename, encoding='utf-8')
+            mock_open.assert_called_with(
+                filename, encoding='utf-8', errors='surrogateescape')
         eq(mime_dict[".Français"], "application/no-mans-land")
 
     def test_non_standard_types(self):
@@ -104,7 +116,7 @@ class MimeTypesTestCase(unittest.TestCase):
         # First try strict
         eq(self.db.guess_type('foo.xul', strict=True), (None, None))
         eq(self.db.guess_extension('image/jpg', strict=True), None)
-        eq(self.db.guess_extension('image/webp', strict=True), None)
+        eq(self.db.guess_extension('image/webp', strict=True), '.webp')
         # And then non-strict
         eq(self.db.guess_type('foo.xul', strict=False), ('text/xul', None))
         eq(self.db.guess_type('foo.XUL', strict=False), ('text/xul', None))

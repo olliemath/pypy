@@ -22,7 +22,7 @@ from urllib.parse import quote_from_bytes as urlquote_from_bytes
 
 __all__ = [
     "PurePath", "PurePosixPath", "PureWindowsPath",
-    "Path", "PosixPath", "WindowsPath",
+    "Path", "PosixPath", "WindowsPath", "UnsupportedOperation",
     ]
 
 #
@@ -48,6 +48,11 @@ _IGNORED_WINERRORS = (
     _WINERROR_NOT_READY,
     _WINERROR_INVALID_NAME,
     _WINERROR_CANT_RESOLVE_FILENAME)
+
+
+class UnsupportedOperation(NotImplementedError):
+    """An operation is unsupported by the path implementation."""
+    pass
 
 def _ignore_error(exception):
     return (getattr(exception, 'errno', None) in _IGNORED_ERRNOS or
@@ -79,7 +84,8 @@ _SWAP_SEP_AND_NEWLINE = {
 
 
 @functools.lru_cache()
-def _make_selector(pattern_parts, flavour, case_sensitive):
+def _make_selector(pattern_parts, flavour, case_sensitive,
+                   recurse_symlinks=False, include_files=True):
     pat = pattern_parts[0]
     if not pat:
         return _TerminatingSelector()
@@ -100,7 +106,8 @@ def _make_selector(pattern_parts, flavour, case_sensitive):
             raise ValueError("Invalid pattern: '**' can only be an entire path component")
         else:
             cls = _WildcardSelector
-    return cls(pat, child_parts, flavour, case_sensitive)
+    return cls(pat, child_parts, flavour, case_sensitive,
+               recurse_symlinks, include_files)
 
 
 @functools.lru_cache(maxsize=256)
@@ -152,10 +159,15 @@ class _Selector:
     """A selector matches a specific glob pattern part against the children
     of a given path."""
 
-    def __init__(self, child_parts, flavour, case_sensitive):
+    def __init__(self, child_parts, flavour, case_sensitive,
+                 recurse_symlinks=False, include_files=True):
         self.child_parts = child_parts
+        self.recurse_symlinks = recurse_symlinks
+        self.include_files = include_files
         if child_parts:
-            self.successor = _make_selector(child_parts, flavour, case_sensitive)
+            self.successor = _make_selector(
+                child_parts, flavour, case_sensitive, recurse_symlinks,
+                include_files)
             self.dironly = True
         else:
             self.successor = _TerminatingSelector()
@@ -179,8 +191,11 @@ class _TerminatingSelector:
 
 class _ParentSelector(_Selector):
 
-    def __init__(self, name, child_parts, flavour, case_sensitive):
-        _Selector.__init__(self, child_parts, flavour, case_sensitive)
+    def __init__(self, name, child_parts, flavour, case_sensitive,
+                 recurse_symlinks=False, include_files=True):
+        _Selector.__init__(
+            self, child_parts, flavour, case_sensitive, recurse_symlinks,
+            include_files)
 
     def _select_from(self,  parent_path, scandir):
         path = parent_path._make_child_relpath('..')
@@ -190,8 +205,11 @@ class _ParentSelector(_Selector):
 
 class _WildcardSelector(_Selector):
 
-    def __init__(self, pat, child_parts, flavour, case_sensitive):
-        _Selector.__init__(self, child_parts, flavour, case_sensitive)
+    def __init__(self, pat, child_parts, flavour, case_sensitive,
+                 recurse_symlinks=False, include_files=True):
+        _Selector.__init__(
+            self, child_parts, flavour, case_sensitive, recurse_symlinks,
+            include_files)
         if case_sensitive is None:
             # TODO: evaluate case-sensitivity of each directory in _select_from()
             case_sensitive = _is_case_sensitive(flavour)
@@ -222,12 +240,16 @@ class _WildcardSelector(_Selector):
 
 class _RecursiveWildcardSelector(_Selector):
 
-    def __init__(self, pat, child_parts, flavour, case_sensitive):
-        _Selector.__init__(self, child_parts, flavour, case_sensitive)
+    def __init__(self, pat, child_parts, flavour, case_sensitive,
+                 recurse_symlinks=False, include_files=True):
+        _Selector.__init__(
+            self, child_parts, flavour, case_sensitive, recurse_symlinks,
+            include_files)
 
     def _iterate_directories(self, parent_path):
         yield parent_path
-        for dirpath, dirnames, _ in parent_path.walk():
+        for dirpath, dirnames, _ in parent_path.walk(
+                follow_symlinks=self.recurse_symlinks):
             for dirname in dirnames:
                 yield dirpath._make_child_relpath(dirname)
 
@@ -236,6 +258,19 @@ class _RecursiveWildcardSelector(_Selector):
         for starting_point in self._iterate_directories(parent_path):
             for p in successor_select(starting_point, scandir):
                 yield p
+            if not self.child_parts and self.include_files:
+                try:
+                    with scandir(starting_point) as entries:
+                        for entry in entries:
+                            try:
+                                if entry.is_dir(
+                                        follow_symlinks=self.recurse_symlinks):
+                                    continue
+                            except OSError:
+                                pass
+                            yield starting_point._make_child_relpath(entry.name)
+                except OSError:
+                    pass
 
 
 class _DoubleRecursiveWildcardSelector(_RecursiveWildcardSelector):
@@ -338,6 +373,7 @@ class PurePath(object):
         # path. It's set when `__hash__()` is called for the first time.
         '_hash',
     )
+    parser = os.path
     _flavour = os.path
 
     def __new__(cls, *args, **kwargs):
@@ -792,6 +828,21 @@ class PurePath(object):
         else:
             raise ValueError("empty pattern")
 
+    def full_match(self, pattern, *, case_sensitive=None):
+        """Match the path against a shell-style pattern in its entirety."""
+        import glob
+        if not isinstance(pattern, PurePath):
+            pattern = self.with_segments(pattern)
+        if case_sensitive is None:
+            case_sensitive = _is_case_sensitive(self._flavour)
+        seps = (self._flavour.sep,)
+        if self._flavour.altsep:
+            seps += (self._flavour.altsep,)
+        regex = glob.translate(
+            str(pattern), recursive=True, include_hidden=True, seps=seps)
+        flags = re.NOFLAG if case_sensitive else re.IGNORECASE
+        return re.compile(regex, flags).match(str(self)) is not None
+
 
 # Can't subclass os.PathLike from PurePath and keep the constructor
 # optimizations in PurePath.__slots__.
@@ -805,6 +856,7 @@ class PurePosixPath(PurePath):
     However, you can also instantiate it directly on any system.
     """
     _flavour = posixpath
+    parser = posixpath
     __slots__ = ()
 
 
@@ -815,6 +867,7 @@ class PureWindowsPath(PurePath):
     However, you can also instantiate it directly on any system.
     """
     _flavour = ntpath
+    parser = ntpath
     __slots__ = ()
 
 
@@ -867,12 +920,13 @@ class Path(PurePath):
             return False
         return True
 
-    def is_dir(self):
+    def is_dir(self, *, follow_symlinks=True):
         """
         Whether this path is a directory.
         """
         try:
-            return S_ISDIR(self.stat().st_mode)
+            return S_ISDIR(
+                self.stat(follow_symlinks=follow_symlinks).st_mode)
         except OSError as e:
             if not _ignore_error(e):
                 raise
@@ -883,13 +937,14 @@ class Path(PurePath):
             # Non-encodable path
             return False
 
-    def is_file(self):
+    def is_file(self, *, follow_symlinks=True):
         """
         Whether this path is a regular file (also True for symlinks pointing
         to regular files).
         """
         try:
-            return S_ISREG(self.stat().st_mode)
+            return S_ISREG(
+                self.stat(follow_symlinks=follow_symlinks).st_mode)
         except OSError as e:
             if not _ignore_error(e):
                 raise
@@ -1078,7 +1133,7 @@ class Path(PurePath):
         path._tail_cached = tail + [name]
         return path
 
-    def glob(self, pattern, *, case_sensitive=None):
+    def glob(self, pattern, *, case_sensitive=None, recurse_symlinks=False):
         """Iterate over this subtree and yield all existing files (of any
         kind, including directories) matching the given relative pattern.
         """
@@ -1090,11 +1145,13 @@ class Path(PurePath):
             raise NotImplementedError("Non-relative patterns are unsupported")
         if pattern[-1] in (self._flavour.sep, self._flavour.altsep):
             pattern_parts.append('')
-        selector = _make_selector(tuple(pattern_parts), self._flavour, case_sensitive)
+        selector = _make_selector(
+            tuple(pattern_parts), self._flavour, case_sensitive,
+            recurse_symlinks)
         for p in selector.select_from(self):
             yield p
 
-    def rglob(self, pattern, *, case_sensitive=None):
+    def rglob(self, pattern, *, case_sensitive=None, recurse_symlinks=False):
         """Recursively yield all existing files (of any kind, including
         directories) matching the given relative pattern, anywhere in
         this subtree.
@@ -1105,7 +1162,9 @@ class Path(PurePath):
             raise NotImplementedError("Non-relative patterns are unsupported")
         if pattern and pattern[-1] in (self._flavour.sep, self._flavour.altsep):
             pattern_parts.append('')
-        selector = _make_selector(("**",) + tuple(pattern_parts), self._flavour, case_sensitive)
+        selector = _make_selector(
+            ("**",) + tuple(pattern_parts), self._flavour, case_sensitive,
+            recurse_symlinks, bool(pattern))
         for p in selector.select_from(self):
             yield p
 
@@ -1171,23 +1230,6 @@ class Path(PurePath):
             cls = WindowsPath if os.name == 'nt' else PosixPath
         return object.__new__(cls)
 
-    def __enter__(self):
-        # In previous versions of pathlib, __exit__() marked this path as
-        # closed; subsequent attempts to perform I/O would raise an IOError.
-        # This functionality was never documented, and had the effect of
-        # making Path objects mutable, contrary to PEP 428.
-        # In Python 3.9 __exit__() was made a no-op.
-        # In Python 3.11 __enter__() began emitting DeprecationWarning.
-        # In Python 3.13 __enter__() and __exit__() should be removed.
-        warnings.warn("pathlib.Path.__enter__() is deprecated and scheduled "
-                      "for removal in Python 3.13; Path objects as a context "
-                      "manager is a no-op",
-                      DeprecationWarning, stacklevel=2)
-        return self
-
-    def __exit__(self, t, v, tb):
-        pass
-
     # Public API
 
     @classmethod
@@ -1205,6 +1247,26 @@ class Path(PurePath):
         returned by os.path.expanduser('~')).
         """
         return cls("~").expanduser()
+
+    @classmethod
+    def from_uri(cls, uri):
+        """Return a new path from the given 'file' URI."""
+        if not uri.startswith('file:'):
+            raise ValueError(f"URI does not start with 'file:': {uri!r}")
+        path = uri[5:]
+        if path[:3] == '///':
+            path = path[2:]
+        elif path[:12] == '//localhost/':
+            path = path[11:]
+        if path[:3] == '///' or (path[:1] == '/' and path[2:3] in ':|'):
+            path = path[1:]
+        if path[1:2] == '|':
+            path = path[:1] + ':' + path[2:]
+        from urllib.parse import unquote_to_bytes
+        path = cls(os.fsdecode(unquote_to_bytes(path)))
+        if not path.is_absolute():
+            raise ValueError(f"URI is not absolute: {uri!r}")
+        return path
 
     def absolute(self):
         """Return an absolute version of this path by prepending the current
@@ -1257,33 +1319,38 @@ class Path(PurePath):
                 check_eloop(e)
         return p
 
-    def owner(self):
+    def owner(self, *, follow_symlinks=True):
         """
         Return the login name of the file owner.
         """
         try:
             import pwd
-            return pwd.getpwuid(self.stat().st_uid).pw_name
+            return pwd.getpwuid(
+                self.stat(follow_symlinks=follow_symlinks).st_uid).pw_name
         except ImportError:
-            raise NotImplementedError("Path.owner() is unsupported on this system")
+            raise UnsupportedOperation(
+                "Path.owner() is unsupported on this system")
 
-    def group(self):
+    def group(self, *, follow_symlinks=True):
         """
         Return the group name of the file gid.
         """
 
         try:
             import grp
-            return grp.getgrgid(self.stat().st_gid).gr_name
+            return grp.getgrgid(
+                self.stat(follow_symlinks=follow_symlinks).st_gid).gr_name
         except ImportError:
-            raise NotImplementedError("Path.group() is unsupported on this system")
+            raise UnsupportedOperation(
+                "Path.group() is unsupported on this system")
 
     def readlink(self):
         """
         Return the path to which the symbolic link points.
         """
         if not hasattr(os, "readlink"):
-            raise NotImplementedError("os.readlink() not available on this system")
+            raise UnsupportedOperation(
+                "os.readlink() not available on this system")
         return self.with_segments(os.readlink(self))
 
     def touch(self, mode=0o666, exist_ok=True):
@@ -1387,7 +1454,8 @@ class Path(PurePath):
         Note the order of arguments (link, target) is the reverse of os.symlink.
         """
         if not hasattr(os, "symlink"):
-            raise NotImplementedError("os.symlink() not available on this system")
+            raise UnsupportedOperation(
+                "os.symlink() not available on this system")
         os.symlink(target, self, target_is_directory)
 
     def hardlink_to(self, target):
@@ -1397,7 +1465,7 @@ class Path(PurePath):
         Note the order of arguments (self, target) is the reverse of os.link's.
         """
         if not hasattr(os, "link"):
-            raise NotImplementedError("os.link() not available on this system")
+            raise UnsupportedOperation("os.link() not available on this system")
         os.link(target, self)
 
     def expanduser(self):
@@ -1424,7 +1492,7 @@ class PosixPath(Path, PurePosixPath):
 
     if os.name == 'nt':
         def __new__(cls, *args, **kwargs):
-            raise NotImplementedError(
+            raise UnsupportedOperation(
                 f"cannot instantiate {cls.__name__!r} on your system")
 
 class WindowsPath(Path, PureWindowsPath):
@@ -1436,5 +1504,5 @@ class WindowsPath(Path, PureWindowsPath):
 
     if os.name != 'nt':
         def __new__(cls, *args, **kwargs):
-            raise NotImplementedError(
+            raise UnsupportedOperation(
                 f"cannot instantiate {cls.__name__!r} on your system")

@@ -1371,6 +1371,14 @@ class TestRandomSubclassing(unittest.TestCase):
 
 
 class TestModule(unittest.TestCase):
+    def test_main(self):
+        self.assertIn(random.main(["--choice", "a", "b"]), ("a", "b"))
+        integer = random.main(["--integer", "4"])
+        self.assertTrue(1 <= integer <= 4)
+        number = random.main(["--float", "2.5"])
+        self.assertTrue(0 <= number <= 2.5)
+        self.assertIn("usage:", random.main([]))
+
     def testMagicConstants(self):
         self.assertAlmostEqual(random.NV_MAGICCONST, 1.71552776992141)
         self.assertAlmostEqual(random.TWOPI, 6.28318530718)

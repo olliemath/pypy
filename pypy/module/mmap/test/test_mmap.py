@@ -245,16 +245,35 @@ class AppTestMMap:
         raises(ValueError, m.seek, -7, 2)
         raises(ValueError, m.seek, 1, 3)
         raises(ValueError, m.seek, 10)
-        m.seek(0)
+        assert m.seek(0) == 0
         assert m.tell() == 0
         m.read(1)
-        m.seek(1, 1)
+        assert m.seek(1, 1) == 2
         assert m.tell() == 2
-        m.seek(0)
-        m.seek(-1, 2)
+        assert m.seek(0) == 0
+        assert m.seek(-1, 2) == 5
         assert m.tell() == 5
+        assert m.seekable()
         m.close()
+        assert m.seekable()
         f.close()
+
+    def test_trackfd_false(self):
+        import mmap
+        import os
+        if os.name != "posix":
+            skip("trackfd is Unix-only")
+        filename = self.tmpname + "trackfd"
+        with open(filename, "wb+") as f:
+            f.write(b"foobar")
+            f.flush()
+            m = mmap.mmap(f.fileno(), 6, trackfd=False)
+        try:
+            assert m.read(3) == b"foo"
+            with raises(ValueError):
+                m.resize(7)
+        finally:
+            m.close()
 
     def test_write(self):
         import mmap

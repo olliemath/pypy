@@ -380,6 +380,7 @@ class MMap(object):
             self.tagname = ""
         elif _POSIX:
             self.fd = -1
+            self.trackfd = True
             self.closed = False
 
     def check_valid(self):
@@ -396,6 +397,8 @@ class MMap(object):
             raise RTypeError("mmap can't modify a readonly memory map.")
 
     def check_resizeable(self):
+        if _POSIX and not self.trackfd:
+            raise RValueError("mmap can't resize with trackfd=False.")
         if not (self.access == ACCESS_WRITE or self.access == _ACCESS_DEFAULT):
             raise RTypeError("mmap can't resize a readonly or copy-on-write memory map.")
 
@@ -538,6 +541,7 @@ class MMap(object):
             raise RValueError("seek out of range")
 
         self.pos = intmask(where)
+        return self.pos
 
     def tell(self):
         return self.pos
@@ -798,7 +802,8 @@ else:
 
 if _POSIX:
     def mmap(fileno, length, flags=MAP_SHARED,
-             prot=PROT_WRITE | PROT_READ, access=_ACCESS_DEFAULT, offset=0):
+             prot=PROT_WRITE | PROT_READ, access=_ACCESS_DEFAULT, offset=0,
+             trackfd=True):
 
         fd = fileno
 
@@ -855,6 +860,7 @@ if _POSIX:
                     raise RValueError("mmap length is greater than file size")
 
         m = MMap(access, offset)
+        m.trackfd = trackfd
         if fd == -1:
             # Assume the caller wants to map anonymous memory.
             # This is the same behaviour as Windows.  mmap.mmap(-1, size)
@@ -864,7 +870,8 @@ if _POSIX:
             flags |= MAP_ANONYMOUS
 
         else:
-            m.fd = os.dup(fd)
+            if trackfd:
+                m.fd = os.dup(fd)
 
         # XXX if we use hintp below in alloc, the NonConstant
         #     is necessary since we want a general version of c_mmap

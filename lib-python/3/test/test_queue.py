@@ -247,6 +247,24 @@ class QueueTest(BaseQueueTestMixin):
         self.type2test = self.queue.Queue
         super().setUp()
 
+    def test_shutdown(self):
+        queue = self.type2test(maxsize=1)
+        queue.put(1)
+        queue.shutdown()
+        with self.assertRaises(self.queue.ShutDown):
+            queue.put_nowait(2)
+        self.assertEqual(queue.get_nowait(), 1)
+        with self.assertRaises(self.queue.ShutDown):
+            queue.get_nowait()
+
+    def test_shutdown_immediate_unblocks_join(self):
+        queue = self.type2test()
+        queue.put(1)
+        queue.put(2)
+        queue.shutdown(immediate=True)
+        queue.join()
+        self.assertTrue(queue.empty())
+
 class PyQueueTest(QueueTest, unittest.TestCase):
     queue = py_queue
 

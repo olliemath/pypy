@@ -322,6 +322,15 @@ class _BasePurePathTest(object):
         self.assertTrue(P().match('**'))
         self.assertFalse(P().match('**/*'))
 
+    def test_full_match_common(self):
+        P = self.cls
+        self.assertTrue(P('a/b/c.py').full_match('a/**/c.py'))
+        self.assertFalse(P('a/b/c.py').full_match('b/**/*.py'))
+        self.assertTrue(P('a/.hidden').full_match('a/*'))
+        self.assertTrue(P('a/.hidden').full_match(
+            'a/.hidden', case_sensitive=True))
+        self.assertIsNotNone(P.parser)
+
     def test_ordering_common(self):
         # Ordering is tuple-alike.
         def assertLess(a, b):
@@ -1881,6 +1890,19 @@ class _BasePathTest(object):
         else:
             _check(p.glob("*/"), ["dirA", "dirB", "dirC", "dirE", "linkB"])
 
+    def test_glob_recursive_contract(self):
+        P = self.cls
+        p = P(BASE)
+        matches = set(p.glob("**"))
+        self.assertIn(P(BASE, "fileA"), matches)
+        self.assertIn(P(BASE, "dirB"), matches)
+        if os_helper.can_symlink():
+            self.assertNotIn(P(BASE, "linkB", "fileB"),
+                             set(p.glob("**/fileB")))
+            self.assertIn(P(BASE, "linkB", "fileB"),
+                          set(p.glob("**/fileB",
+                                     recurse_symlinks=True)))
+
     def test_glob_case_sensitive(self):
         P = self.cls
         def _check(path, pattern, case_sensitive, expected):
@@ -1927,11 +1949,16 @@ class _BasePathTest(object):
                               "dirC/dirD", "dirC/dirD/fileD"])
         _check(p.rglob("file*"), ["dirC/fileC", "dirC/dirD/fileD"])
         _check(p.rglob("**/file*"), ["dirC/fileC", "dirC/dirD/fileD"])
-        _check(p.rglob("dir*/**"), ["dirC/dirD"])
+        _check(p.rglob("dir*/**"), [
+            "dirC/dirD", "dirC/dirD/fileD",
+        ])
         _check(p.rglob("*/*"), ["dirC/dirD/fileD"])
         _check(p.rglob("*/"), ["dirC/dirD"])
         _check(p.rglob(""), ["dirC", "dirC/dirD"])
-        _check(p.rglob("**"), ["dirC", "dirC/dirD"])
+        _check(p.rglob("**"), [
+            "dirC", "dirC/fileC", "dirC/novel.txt",
+            "dirC/dirD", "dirC/dirD/fileD",
+        ])
         # gh-91616, a re module regression
         _check(p.rglob("*.txt"), ["dirC/novel.txt"])
         _check(p.rglob("*.*"), ["dirC/novel.txt"])
@@ -2119,23 +2146,15 @@ class _BasePathTest(object):
 
     def test_with(self):
         p = self.cls(BASE)
-        it = p.iterdir()
-        it2 = p.iterdir()
-        next(it2)
-        # bpo-46556: path context managers are deprecated in Python 3.11.
-        with self.assertWarns(DeprecationWarning):
+        with self.assertRaises(TypeError):
             with p:
                 pass
-        # Using a path as a context manager is a no-op, thus the following
-        # operations should still succeed after the context manage exits.
-        next(it)
-        next(it2)
-        p.exists()
-        p.resolve()
-        p.absolute()
-        with self.assertWarns(DeprecationWarning):
-            with p:
-                pass
+
+    def test_from_uri(self):
+        path = self.cls(BASE, "fileA").absolute()
+        self.assertEqual(self.cls.from_uri(path.as_uri()), path)
+        with self.assertRaises(ValueError):
+            self.cls.from_uri("https://example.test/file")
 
     @os_helper.skip_unless_working_chmod
     def test_chmod(self):
@@ -2513,6 +2532,7 @@ class _BasePathTest(object):
             self.assertFalse((P / 'linkA').is_dir())
             self.assertTrue((P / 'linkB').is_dir())
             self.assertFalse((P/ 'brokenLink').is_dir(), False)
+            self.assertFalse((P / 'linkB').is_dir(follow_symlinks=False))
         self.assertIs((P / 'dirA\udfff').is_dir(), False)
         self.assertIs((P / 'dirA\x00').is_dir(), False)
 
@@ -2526,6 +2546,7 @@ class _BasePathTest(object):
             self.assertTrue((P / 'linkA').is_file())
             self.assertFalse((P / 'linkB').is_file())
             self.assertFalse((P/ 'brokenLink').is_file())
+            self.assertFalse((P / 'linkA').is_file(follow_symlinks=False))
         self.assertIs((P / 'fileA\udfff').is_file(), False)
         self.assertIs((P / 'fileA\x00').is_file(), False)
 

@@ -99,9 +99,12 @@ class W_MMap(W_BufferExporter):
     def seek(self, pos, whence=0):
         self.check_valid()
         try:
-            self.mmap.seek(pos, whence)
+            return self.space.newint(self.mmap.seek(pos, whence))
         except RValueError as v:
             raise mmap_error(self.space, v)
+
+    def seekable(self):
+        return self.space.w_True
 
     def tell(self):
         self.check_valid()
@@ -331,10 +334,11 @@ class W_MMap(W_BufferExporter):
 if rmmap._POSIX:
 
     @unwrap_spec(fileno=int, length=int, flags=int,
-                 prot=int, access=int, offset=OFF_T)
+                 prot=int, access=int, offset=OFF_T, trackfd=bool)
     def mmap(space, w_subtype, fileno, length, flags=rmmap.MAP_SHARED,
              prot=rmmap.PROT_WRITE | rmmap.PROT_READ,
-             access=rmmap._ACCESS_DEFAULT, offset=0):
+             access=rmmap._ACCESS_DEFAULT, offset=0, __kwonly__=None,
+             trackfd=True):
         space.audit("mmap.__new__", [
             space.newint(fileno), space.newint(length), 
             space.newint(access), space.newint(offset)])
@@ -342,7 +346,7 @@ if rmmap._POSIX:
         try:
             W_MMap.__init__(self, space,
                             rmmap.mmap(fileno, length, flags, prot, access,
-                                       offset))
+                                       offset, trackfd))
         except OSError as e:
             raise mmap_error(space, e)
         except RMMapError as e:
@@ -389,6 +393,7 @@ W_MMap.typedef = TypeDef("mmap.mmap", None, None, 'read-write',
     find = interp2app(W_MMap.find),
     rfind = interp2app(W_MMap.rfind),
     seek = interp2app(W_MMap.seek),
+    seekable = interp2app(W_MMap.seekable),
     tell = interp2app(W_MMap.tell),
     size = interp2app(W_MMap.descr_size),
     write = interp2app(W_MMap.write),
