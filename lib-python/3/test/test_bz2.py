@@ -107,6 +107,14 @@ class BZ2FileTest(BaseTest):
         # compresslevel is keyword-only
         self.assertRaises(TypeError, BZ2File, os.devnull, "r", 3)
 
+    def testFileMetadata(self):
+        with BZ2File(self.filename, "wb") as f:
+            self.assertEqual(f.name, self.filename)
+            self.assertEqual(f.mode, "wb")
+        with BZ2File(BytesIO(), "rb") as f:
+            self.assertEqual(f.name, "")
+            self.assertEqual(f.mode, "rb")
+
     def testRead(self):
         self.createTempFile()
         with BZ2File(self.filename) as bz2f:

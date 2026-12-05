@@ -87,6 +87,8 @@ class BZ2File(_compression.BaseStream):
         else:
             raise TypeError("filename must be a str, bytes, file or PathLike object")
 
+        self.mode = mode
+        self.name = getattr(self._fp, "name", "")
         if self._mode == _MODE_READ:
             raw = _compression.DecompressReader(self._fp,
                 BZ2Decompressor, trailing_error=OSError)

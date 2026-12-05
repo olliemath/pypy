@@ -499,7 +499,14 @@ class Connection(object):
 
     def __del__(self):
         if self._db:
-            _lib.sqlite3_close(self._db)
+            try:
+                warnings.warn(
+                    "unclosed database in %r" % (self,),
+                    ResourceWarning, source=self)
+            finally:
+                db = self._db
+                self._db = None
+                _lib.sqlite3_close(db)
 
     def close(self):
         if not self.__initialized:
@@ -695,10 +702,10 @@ class Connection(object):
         cur = self.cursor()
         return cur.executescript(*args)
 
-    def iterdump(self):
+    def iterdump(self, *, filter=None):
         from sqlite3.dump import _iterdump
         self._check_closed()
-        return _iterdump(self)
+        return _iterdump(self, filter=filter)
 
     def _exec_stmt(self, sql):
         statement_star = _ffi.new('sqlite3_stmt **')

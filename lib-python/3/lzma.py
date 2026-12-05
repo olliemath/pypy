@@ -126,6 +126,10 @@ class LZMAFile(_compression.BaseStream):
         else:
             raise TypeError("filename must be a str, bytes, file or PathLike object")
 
+        if "b" not in mode:
+            mode += "b"
+        self.mode = mode
+        self.name = getattr(self._fp, "name", "")
         if self._mode == _MODE_READ:
             raw = _compression.DecompressReader(self._fp, LZMADecompressor,
                 trailing_error=LZMAError, format=format, filters=filters)

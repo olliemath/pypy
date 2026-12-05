@@ -1228,6 +1228,8 @@ class ZipExtFile(io.BufferedIOBase):
 class _ZipWriteFile(io.BufferedIOBase):
     def __init__(self, zf, zinfo, zip64):
         self._zinfo = zinfo
+        self.mode = "wb"
+        self.name = zinfo.filename
         self._zip64 = zip64
         self._zipfile = zf
         self._compressor = _get_compressor(zinfo.compress_type,
@@ -1716,7 +1718,7 @@ class ZipFile:
             else:
                 pwd = None
 
-            return ZipExtFile(zef_file, mode, zinfo, pwd, True)
+            return ZipExtFile(zef_file, mode + "b", zinfo, pwd, True)
         except:
             zef_file.close()
             raise

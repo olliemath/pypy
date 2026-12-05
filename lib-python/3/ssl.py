@@ -703,6 +703,11 @@ def create_default_context(purpose=Purpose.SERVER_AUTH, *, cafile=None,
     else:
         raise ValueError(purpose)
 
+    context.verify_flags |= (
+        getattr(_ssl, 'VERIFY_X509_PARTIAL_CHAIN', 0) |
+        getattr(_ssl, 'VERIFY_X509_STRICT', 0)
+    )
+
     if cafile or capath or cadata:
         context.load_verify_locations(cafile, capath, cadata)
     elif context.verify_mode != CERT_NONE:

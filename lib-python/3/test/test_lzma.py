@@ -547,6 +547,15 @@ class FileTestCase(unittest.TestCase):
         with LZMAFile(BytesIO(), "a") as f:
             self.assertIsInstance(f, LZMAFile)
 
+    def test_file_metadata(self):
+        with TempFile(TESTFN):
+            with LZMAFile(TESTFN, "wb") as f:
+                self.assertEqual(f.name, TESTFN)
+                self.assertEqual(f.mode, "wb")
+        with LZMAFile(BytesIO(COMPRESSED_XZ)) as f:
+            self.assertEqual(f.name, "")
+            self.assertEqual(f.mode, "rb")
+
     def test_init_with_PathLike_filename(self):
         filename = FakePath(TESTFN)
         with TempFile(filename, COMPRESSED_XZ):

@@ -529,10 +529,10 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
         self.makeZip(files, file_comment=b"spam")
 
         zi = zipimport.zipimporter(TEMP_ZIP)
-        self.assertEqual(zi._files.keys(), files.keys())
+        self.assertEqual(zi._get_files().keys(), files.keys())
         # Check that the file information remains accurate after reloading
         zi.invalidate_caches()
-        self.assertEqual(zi._files.keys(), files.keys())
+        self.assertEqual(zi._get_files().keys(), files.keys())
         # Add a new file to the ZIP archive
         newfile = {"spam2" + pyc_ext: test_pyc}
         files.update(newfile)
@@ -540,16 +540,61 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
             self.writeZip(z, newfile, file_comment=b"spam")
         # Check that we can detect the new file after invalidating the cache
         zi.invalidate_caches()
-        self.assertEqual(zi._files.keys(), files.keys())
+        self.assertEqual(zi._get_files().keys(), files.keys())
         spec = zi.find_spec('spam2')
         self.assertIsNotNone(spec)
         self.assertIsInstance(spec.loader, zipimport.zipimporter)
         # Check that the cached data is removed if the file is deleted
         os.remove(TEMP_ZIP)
         zi.invalidate_caches()
-        self.assertFalse(zi._files)
+        self.assertFalse(zi._get_files())
         self.assertIsNone(zipimport._zip_directory_cache.get(zi.archive))
         self.assertIsNone(zi.find_spec("name_does_not_matter"))
+
+    def testZip64Archive(self):
+        self.makeZip({TESTMOD + ".py": test_src.encode()})
+        with open(TEMP_ZIP, "rb") as fp:
+            archive = fp.read()
+
+        eocd_offset = archive.rfind(b"PK\x05\x06")
+        central_size, central_offset = struct.unpack_from(
+            "<II", archive, eocd_offset + 12)
+        central = bytearray(
+            archive[central_offset:eocd_offset])
+        name_size = struct.unpack_from("<H", central, 28)[0]
+        extra_size = struct.unpack_from("<H", central, 30)[0]
+        self.assertEqual(extra_size, 0)
+        data_size, file_size, file_offset = struct.unpack_from(
+            "<IIxxxxxxI", central, 20)
+
+        extra = struct.pack(
+            "<HHQQQ", 1, 24, file_size, data_size, file_offset)
+        struct.pack_into("<II", central, 20, 0xffffffff, 0xffffffff)
+        struct.pack_into("<H", central, 30, len(extra))
+        struct.pack_into("<I", central, 42, 0xffffffff)
+        extra_offset = 46 + name_size
+        central[extra_offset:extra_offset] = extra
+
+        zip64_offset = central_offset + len(central)
+        zip64_eocd = struct.pack(
+            "<IQHHIIQQQQ", 0x06064b50, 44, 45, 45, 0, 0, 1, 1,
+            len(central), central_offset)
+        locator = struct.pack("<IIQI", 0x07064b50, 0, zip64_offset, 1)
+        eocd = struct.pack(
+            "<IHHHHIIH", 0x06054b50, 0, 0, 0xffff, 0xffff,
+            0xffffffff, 0xffffffff, 0)
+
+        with open(TEMP_ZIP, "wb") as fp:
+            fp.write(archive[:central_offset])
+            fp.write(central)
+            fp.write(zip64_eocd)
+            fp.write(locator)
+            fp.write(eocd)
+
+        importer = zipimport.zipimporter(TEMP_ZIP)
+        namespace = {"__name__": TESTMOD}
+        exec(importer.get_code(TESTMOD), namespace)
+        self.assertEqual(namespace["get_name"](), TESTMOD)
 
     def testZipImporterMethodsInSubDirectory(self):
         packdir = TESTPACK + os.sep

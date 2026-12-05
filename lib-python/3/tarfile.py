@@ -617,6 +617,7 @@ class _FileInFile(object):
         self.size = size
         self.position = 0
         self.name = name
+        self.mode = "rb"
         self.closed = False
 
         if blockinfo is None:

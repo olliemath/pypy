@@ -2,6 +2,7 @@
 
 import unittest
 import sqlite3 as sqlite
+import warnings
 from .test_dbapi import memory_database
 
 
@@ -12,6 +13,14 @@ class DumpTests(unittest.TestCase):
 
     def tearDown(self):
         self.cx.close()
+
+    def test_unclosed_connection_resource_warning(self):
+        connection = sqlite.connect(":memory:")
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always", ResourceWarning)
+            connection.__del__()
+        self.assertTrue(any(item.category is ResourceWarning
+                            for item in recorded))
 
     def test_table_dump(self):
         expected_sqls = [
@@ -131,6 +140,13 @@ class DumpTests(unittest.TestCase):
         actual = list(self.cx.iterdump())
         self.assertEqual(expected, actual)
         self.assertEqual(self.cx.row_factory, dict_factory)
+
+    def test_dump_filter(self):
+        self.cu.execute("CREATE TABLE keep(id)")
+        self.cu.execute("CREATE TABLE discard(id)")
+        statements = "\n".join(self.cx.iterdump(filter="keep"))
+        self.assertIn("CREATE TABLE keep", statements)
+        self.assertNotIn("discard", statements)
 
     def test_dump_virtual_tables(self):
         # gh-64662

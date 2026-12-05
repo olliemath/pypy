@@ -1539,6 +1539,10 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(ctx.protocol, ssl.PROTOCOL_TLS_CLIENT)
         self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(ctx.check_hostname)
+        expected_flags = ssl.VERIFY_X509_STRICT
+        if hasattr(ssl, "VERIFY_X509_PARTIAL_CHAIN"):
+            expected_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        self.assertTrue(ctx.verify_flags & expected_flags == expected_flags)
         self._assert_context_options(ctx)
 
         with open(SIGNING_CA) as f:
@@ -3571,6 +3575,7 @@ class ThreadedTests(unittest.TestCase):
         # now fetch the same data from the HTTPS server
         url = f'https://localhost:{server.port}/test_ssl.py'
         context = ssl.create_default_context(cafile=SIGNING_CA)
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
         f = urllib.request.urlopen(url, context=context)
         try:
             dlen = f.info().get("content-length")

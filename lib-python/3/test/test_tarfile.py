@@ -493,6 +493,7 @@ class CommonReadTest(ReadTest):
         file = self.tar.getmember('ustar/regtype')
         with self.tar.extractfile(file) as fobj:
             self.assertEqual(fobj.name, 'ustar/regtype')
+            self.assertEqual(fobj.mode, 'rb')
             self.assertRaises(AttributeError, fobj.fileno)
             self.assertIs(fobj.readable(), True)
             self.assertIs(fobj.writable(), False)
@@ -503,6 +504,7 @@ class CommonReadTest(ReadTest):
             self.assertIs(fobj.closed, False)
         self.assertIs(fobj.closed, True)
         self.assertEqual(fobj.name, 'ustar/regtype')
+        self.assertEqual(fobj.mode, 'rb')
         self.assertRaises(AttributeError, fobj.fileno)
         self.assertIs(fobj.readable(), True)
         self.assertIs(fobj.writable(), False)

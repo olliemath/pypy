@@ -86,6 +86,11 @@ def _unpack_uint32(data):
     assert len(data) == 4
     return int.from_bytes(data, 'little')
 
+def _unpack_uint64(data):
+    """Convert 8 bytes in little-endian to an integer."""
+    assert len(data) == 8
+    return int.from_bytes(data, 'little')
+
 def _unpack_uint16(data):
     """Convert 2 bytes in little-endian to an integer."""
     assert len(data) == 2
