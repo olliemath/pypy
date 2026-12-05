@@ -123,6 +123,31 @@ def test_cpu_count():
     cc = posix.cpu_count()
     assert cc is None or (isinstance(cc, int) and cc > 0)
 
+
+def test_timerfd():
+    import os
+    import time
+    if not hasattr(os, "timerfd_create"):
+        skip("timerfd is unavailable")
+    fd = os.timerfd_create(time.CLOCK_MONOTONIC)
+    try:
+        previous = os.timerfd_settime(
+            fd, initial=0.05, interval=0.1)
+        assert previous == (0.0, 0.0)
+        expiration, interval = os.timerfd_gettime(fd)
+        assert 0 < expiration <= 0.05
+        assert abs(interval - 0.1) < 0.001
+
+        previous_ns = os.timerfd_settime_ns(
+            fd, initial=2_000_000, interval=3_000_000)
+        assert previous_ns[1] == 100_000_000
+        expiration_ns, interval_ns = os.timerfd_gettime_ns(fd)
+        assert 0 < expiration_ns <= 3_000_000
+        assert interval_ns == 3_000_000
+    finally:
+        os.close(fd)
+
+
 def test_putenv_invalid_name():
     with pytest.raises(ValueError):
         posix.putenv("foo=bar", "xxx")

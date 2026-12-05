@@ -251,12 +251,19 @@ class TestNtpath(NtpathTestCase):
     def test_isabs(self):
         tester('ntpath.isabs("c:\\")', 1)
         tester('ntpath.isabs("\\\\conky\\mountpoint\\")', 1)
-        tester('ntpath.isabs("\\foo")', 1)
-        tester('ntpath.isabs("\\foo\\bar")', 1)
+        tester('ntpath.isabs("\\foo")', 0)
+        tester('ntpath.isabs("\\foo\\bar")', 0)
 
         # gh-96290: normal UNC paths and device paths without trailing backslashes
         tester('ntpath.isabs("\\\\conky\\mountpoint")', 1)
         tester('ntpath.isabs("\\\\.\\C:")', 1)
+
+    def test_isreserved(self):
+        for path in ("nul", "NUL.txt", "file.", "foo:bar",
+                     "\\\\server\\share\\CON"):
+            self.assertTrue(ntpath.isreserved(path))
+        for path in (".", "..", "file", "CONsole"):
+            self.assertFalse(ntpath.isreserved(path))
 
     def test_commonprefix(self):
         tester('ntpath.commonprefix(["/home/swenson/spam", "/home/swen/spam"])',

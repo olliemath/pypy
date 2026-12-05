@@ -2111,6 +2111,70 @@ def convert_ns(space, w_ns_time):
     return time_int, time_frac
 
 
+if _LINUX and rposix.HAVE_TIMERFD_CREATE:
+    TFD_NONBLOCK = rposix.TFD_NONBLOCK
+    TFD_CLOEXEC = rposix.TFD_CLOEXEC
+    TFD_TIMER_ABSTIME = rposix.TFD_TIMER_ABSTIME
+    TFD_TIMER_CANCEL_ON_SET = rposix.TFD_TIMER_CANCEL_ON_SET
+
+    @unwrap_spec(clockid=c_int, flags=c_int)
+    def timerfd_create(space, clockid, __kwonly__=None, flags=0):
+        try:
+            return space.newint(rposix.timerfd_create(clockid, flags))
+        except OSError as e:
+            raise wrap_oserror(space, e, eintr_retry=False)
+
+    def _timerfd_settime(space, w_fd, flags, initial, interval):
+        fd = space.c_filedescriptor_w(w_fd)
+        try:
+            return rposix.timerfd_settime(
+                fd, flags, initial[0], initial[1], interval[0], interval[1])
+        except OSError as e:
+            raise wrap_oserror(space, e, eintr_retry=False)
+
+    @unwrap_spec(flags=c_int, w_initial=WrappedDefault(0.0),
+                  w_interval=WrappedDefault(0.0))
+    def timerfd_settime(space, w_fd, __kwonly__, flags=0,
+                        w_initial=None, w_interval=None):
+        old = _timerfd_settime(
+            space, w_fd, flags, convert_seconds(space, w_initial),
+            convert_seconds(space, w_interval))
+        return space.newtuple2(
+            space.newfloat(old[0] + 1e-9 * old[1]),
+            space.newfloat(old[2] + 1e-9 * old[3]))
+
+    @unwrap_spec(flags=c_int, w_initial=WrappedDefault(0),
+                  w_interval=WrappedDefault(0))
+    def timerfd_settime_ns(space, w_fd, __kwonly__, flags=0,
+                           w_initial=None, w_interval=None):
+        old = _timerfd_settime(
+            space, w_fd, flags, convert_ns(space, w_initial),
+            convert_ns(space, w_interval))
+        return space.newtuple2(
+            space.newint(old[0] * 1000000000 + old[1]),
+            space.newint(old[2] * 1000000000 + old[3]))
+
+    def timerfd_gettime(space, w_fd):
+        fd = space.c_filedescriptor_w(w_fd)
+        try:
+            value = rposix.timerfd_gettime(fd)
+        except OSError as e:
+            raise wrap_oserror(space, e, eintr_retry=False)
+        return space.newtuple2(
+            space.newfloat(value[0] + 1e-9 * value[1]),
+            space.newfloat(value[2] + 1e-9 * value[3]))
+
+    def timerfd_gettime_ns(space, w_fd):
+        fd = space.c_filedescriptor_w(w_fd)
+        try:
+            value = rposix.timerfd_gettime(fd)
+        except OSError as e:
+            raise wrap_oserror(space, e, eintr_retry=False)
+        return space.newtuple2(
+            space.newint(value[0] * 1000000000 + value[1]),
+            space.newint(value[2] * 1000000000 + value[3]))
+
+
 def uname(space):
     """ uname() -> (sysname, nodename, release, version, machine)
 

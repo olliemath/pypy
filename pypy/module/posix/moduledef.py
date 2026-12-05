@@ -111,6 +111,20 @@ corresponding Unix manual entries for more information on calls."""
         interpleveldefs['fsync'] = 'interp_posix.fsync'
     if hasattr(os, 'fdatasync'):
         interpleveldefs['fdatasync'] = 'interp_posix.fdatasync'
+    if getattr(rposix, 'HAVE_TIMERFD_CREATE', False):
+        interpleveldefs.update({
+            'timerfd_create': 'interp_posix.timerfd_create',
+            'timerfd_settime': 'interp_posix.timerfd_settime',
+            'timerfd_settime_ns': 'interp_posix.timerfd_settime_ns',
+            'timerfd_gettime': 'interp_posix.timerfd_gettime',
+            'timerfd_gettime_ns': 'interp_posix.timerfd_gettime_ns',
+            'TFD_NONBLOCK': 'space.newint(interp_posix.TFD_NONBLOCK)',
+            'TFD_CLOEXEC': 'space.newint(interp_posix.TFD_CLOEXEC)',
+            'TFD_TIMER_ABSTIME':
+                'space.newint(interp_posix.TFD_TIMER_ABSTIME)',
+            'TFD_TIMER_CANCEL_ON_SET':
+                'space.newint(interp_posix.TFD_TIMER_CANCEL_ON_SET)',
+        })
     if hasattr(os, 'fchdir'):
         interpleveldefs['fchdir'] = 'interp_posix.fchdir'
     if hasattr(os, 'killpg'):

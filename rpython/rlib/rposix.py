@@ -2301,6 +2301,80 @@ if not _WIN32:
 
     TIMESPEC2P = rffi.CArrayPtr(TIMESPEC)
 
+    if sys.platform.startswith("linux"):
+        class TimerFDConfig:
+            _compilation_info_ = ExternalCompilationInfo(
+                includes=['sys/timerfd.h', 'unistd.h'])
+            HAVE_TIMERFD_CREATE = rffi_platform.Has('timerfd_create')
+            TFD_NONBLOCK = rffi_platform.DefinedConstantInteger('TFD_NONBLOCK')
+            TFD_CLOEXEC = rffi_platform.DefinedConstantInteger('TFD_CLOEXEC')
+            TFD_TIMER_ABSTIME = rffi_platform.DefinedConstantInteger(
+                'TFD_TIMER_ABSTIME')
+            TFD_TIMER_CANCEL_ON_SET = rffi_platform.DefinedConstantInteger(
+                'TFD_TIMER_CANCEL_ON_SET')
+            ITIMERSPEC = rffi_platform.Struct('struct itimerspec', [
+                ('it_interval', TIMESPEC),
+                ('it_value', TIMESPEC),
+            ])
+
+        timerfd_config = rffi_platform.configure(TimerFDConfig)
+        globals().update(timerfd_config)
+        ITIMERSPECP = lltype.Ptr(ITIMERSPEC)
+        if HAVE_TIMERFD_CREATE:
+            c_timerfd_create = external(
+                'timerfd_create', [rffi.INT, rffi.INT], rffi.INT,
+                save_err=rffi.RFFI_SAVE_ERRNO,
+                compilation_info=TimerFDConfig._compilation_info_)
+            c_timerfd_settime = external(
+                'timerfd_settime',
+                [rffi.INT, rffi.INT, ITIMERSPECP, ITIMERSPECP], rffi.INT,
+                save_err=rffi.RFFI_SAVE_ERRNO,
+                compilation_info=TimerFDConfig._compilation_info_)
+            c_timerfd_gettime = external(
+                'timerfd_gettime', [rffi.INT, ITIMERSPECP], rffi.INT,
+                save_err=rffi.RFFI_SAVE_ERRNO,
+                compilation_info=TimerFDConfig._compilation_info_)
+
+            def timerfd_create(clockid, flags=0):
+                return handle_posix_error(
+                    'timerfd_create',
+                    c_timerfd_create(clockid, flags | TFD_CLOEXEC))
+
+            def timerfd_settime(fd, flags, initial_sec, initial_nsec,
+                                interval_sec, interval_nsec):
+                with lltype.scoped_alloc(ITIMERSPEC) as new_value:
+                    with lltype.scoped_alloc(ITIMERSPEC) as old_value:
+                        rffi.setintfield(
+                            new_value.c_it_value, 'c_tv_sec', initial_sec)
+                        rffi.setintfield(
+                            new_value.c_it_value, 'c_tv_nsec', initial_nsec)
+                        rffi.setintfield(
+                            new_value.c_it_interval, 'c_tv_sec', interval_sec)
+                        rffi.setintfield(
+                            new_value.c_it_interval, 'c_tv_nsec',
+                            interval_nsec)
+                        handle_posix_error(
+                            'timerfd_settime',
+                            c_timerfd_settime(
+                                fd, flags, new_value, old_value))
+                        return (
+                            old_value.c_it_value.c_tv_sec,
+                            old_value.c_it_value.c_tv_nsec,
+                            old_value.c_it_interval.c_tv_sec,
+                            old_value.c_it_interval.c_tv_nsec,
+                        )
+
+            def timerfd_gettime(fd):
+                with lltype.scoped_alloc(ITIMERSPEC) as value:
+                    handle_posix_error(
+                        'timerfd_gettime', c_timerfd_gettime(fd, value))
+                    return (
+                        value.c_it_value.c_tv_sec,
+                        value.c_it_value.c_tv_nsec,
+                        value.c_it_interval.c_tv_sec,
+                        value.c_it_interval.c_tv_nsec,
+                    )
+
     class ConfConfig:
         _compilation_info_ = ExternalCompilationInfo(
             includes=[ 'unistd.h', ],

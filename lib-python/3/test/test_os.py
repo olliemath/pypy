@@ -4187,6 +4187,33 @@ class CPUCountTests(unittest.TestCase):
         else:
             self.skipTest("Could not determine the number of CPUs")
 
+    def test_process_cpu_count(self):
+        process_cpus = os.process_cpu_count()
+        if process_cpus is not None:
+            self.assertIsInstance(process_cpus, int)
+            self.assertGreater(process_cpus, 0)
+
+    def test_cpu_count_override(self):
+        old = os.environ.get("PYTHON_CPU_COUNT")
+        old_xoption = sys._xoptions.get("cpu_count")
+        try:
+            os.environ["PYTHON_CPU_COUNT"] = "2"
+            sys._xoptions.pop("cpu_count", None)
+            self.assertEqual(os.cpu_count(), 2)
+            self.assertEqual(os.process_cpu_count(), 2)
+            sys._xoptions["cpu_count"] = "3"
+            self.assertEqual(os.cpu_count(), 3)
+            self.assertEqual(os.process_cpu_count(), 3)
+        finally:
+            if old is None:
+                os.environ.pop("PYTHON_CPU_COUNT", None)
+            else:
+                os.environ["PYTHON_CPU_COUNT"] = old
+            if old_xoption is None:
+                sys._xoptions.pop("cpu_count", None)
+            else:
+                sys._xoptions["cpu_count"] = old_xoption
+
 
 # FD inheritance check is only useful for systems with process support.
 @support.requires_subprocess()

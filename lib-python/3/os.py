@@ -98,6 +98,46 @@ from os.path import (curdir, pardir, sep, pathsep, defpath, extsep, altsep,
 
 del _names
 
+_system_cpu_count = cpu_count
+
+
+def _cpu_count_config():
+    value = sys._xoptions.get('cpu_count')
+    if value is None and not sys.flags.ignore_environment:
+        value = environ.get('PYTHON_CPU_COUNT')
+    if value is None:
+        return None
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        return None
+    return count if count > 0 else None
+
+
+def cpu_count():
+    """Return the number of logical CPUs in the system."""
+    return _cpu_count_config() or _system_cpu_count()
+
+
+if _exists('sched_getaffinity'):
+    def process_cpu_count():
+        """Return the number of CPUs usable by the current process."""
+        configured = _cpu_count_config()
+        if configured is not None:
+            return configured
+        try:
+            return len(sched_getaffinity(0))
+        except OSError:
+            return _system_cpu_count()
+else:
+    def process_cpu_count():
+        """Return the number of CPUs usable by the current process."""
+        configured = _cpu_count_config()
+        return configured if configured is not None else _system_cpu_count()
+
+
+__all__.append('process_cpu_count')
+
 
 if _exists("_have_functions"):
     _globals = globals()
