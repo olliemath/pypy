@@ -7,7 +7,7 @@ from ._common import (
     Anchor,
 )
 
-from ._legacy import (
+from ._functional import (
     contents,
     open_binary,
     read_binary,
@@ -15,7 +15,6 @@ from ._legacy import (
     read_text,
     is_resource,
     path,
-    Resource,
 )
 
 from .abc import ResourceReader
@@ -24,7 +23,6 @@ from .abc import ResourceReader
 __all__ = [
     'Package',
     'Anchor',
-    'Resource',
     'ResourceReader',
     'as_file',
     'contents',

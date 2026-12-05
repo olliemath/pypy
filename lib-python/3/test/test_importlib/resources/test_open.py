@@ -20,6 +20,35 @@ class CommonTextTests(util.CommonTests, unittest.TestCase):
 
 
 class OpenTests:
+    def test_functional_multiple_path_names(self):
+        if not (resources.files(self.data) / 'subdirectory').is_dir():
+            self.skipTest("fixture has no subdirectory")
+        with resources.open_binary(
+                self.data, 'subdirectory', 'binary.file') as stream:
+            self.assertEqual(stream.read(), b'\x00\x01\x02\x03')
+        self.assertEqual(
+            resources.read_binary(self.data, 'subdirectory', 'binary.file'),
+            b'\x00\x01\x02\x03')
+        self.assertTrue(resources.is_resource(
+            self.data, 'subdirectory', 'binary.file'))
+        self.assertFalse(resources.is_resource(
+            self.data, 'subdirectory'))
+
+    def test_functional_text_multiple_path_names_requires_encoding(self):
+        if not (resources.files(self.data) / 'subdirectory').is_dir():
+            self.skipTest("fixture has no subdirectory")
+        with self.assertRaisesRegex(TypeError, "encoding.*required"):
+            resources.read_text(self.data, 'subdirectory', '__init__.py')
+        self.assertEqual(resources.read_text(
+            self.data, 'subdirectory', '__init__.py', encoding='utf-8'), '')
+
+    def test_functional_directory_path(self):
+        if not (resources.files(self.data) / 'subdirectory').is_dir():
+            self.skipTest("fixture has no subdirectory")
+        with resources.path(self.data, 'subdirectory') as path:
+            self.assertTrue(path.is_dir())
+            self.assertTrue((path / 'binary.file').is_file())
+
     def test_open_binary(self):
         target = resources.files(self.data) / 'binary.file'
         with target.open('rb') as fp:

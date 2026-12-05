@@ -28,6 +28,17 @@ class ContentsZipTests(ContentsTests, util.ZipSetup, unittest.TestCase):
     pass
 
 
+class FunctionalContentsTests(unittest.TestCase):
+    def test_contents_multiple_path_names_is_deprecated(self):
+        with self.assertWarns(DeprecationWarning):
+            names = set(resources.contents(data01, 'subdirectory'))
+        self.assertEqual(names, {'__init__.py', 'binary.file'})
+
+    def test_resource_alias_removed(self):
+        self.assertNotIn('Resource', resources.__all__)
+        self.assertFalse(hasattr(resources, 'Resource'))
+
+
 class ContentsNamespaceTests(ContentsTests, unittest.TestCase):
     expected = {
         # no __init__ because of namespace design
