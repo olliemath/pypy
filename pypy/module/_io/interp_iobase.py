@@ -120,20 +120,23 @@ class W_IOBase(W_Root):
 
     def descr_del(self):
         space = self.space
-        w_closed = space.findattr(self, space.newtext('closed'))
         try:
+            w_closed = space.findattr(self, space.newtext('closed'))
             # If `closed` doesn't exist or can't be evaluated as bool, then
             # the object is probably in an unusable state, so ignore.
-            if w_closed is not None and not space.is_true(w_closed):
-                try:
-                    self._dealloc_warn_w(space, self)
-                finally:
-                    space.call_method(self, "close")
+            if w_closed is None or space.is_true(w_closed):
+                return
         except OperationError:
-            # Silencing I/O errors is bad, but printing spurious tracebacks is
-            # equally as bad, and potentially more frequent (because of
-            # shutdown issues).
+            return
+
+        try:
+            self._dealloc_warn_w(space, self)
+        except OperationError:
             pass
+        try:
+            space.call_method(self, "close")
+        except OperationError as e:
+            e.write_unraisable(space, '', self)
 
     def _CLOSED(self):
         # Use this macro whenever you want to check the internal `closed`

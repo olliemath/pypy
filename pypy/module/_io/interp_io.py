@@ -35,7 +35,10 @@ def _open(space, w_file, mode, buffering, encoding, errors, newline, closefd,
 
     if not (space.isinstance_w(w_file, space.w_unicode) or
             space.isinstance_w(w_file, space.w_bytes) or
-            space.isinstance_w(w_file, space.w_int)):
+            space.isinstance_w(w_file, space.w_int) or
+            space.isinstance_w(w_file, space.w_bool) or
+            space.is_w(w_file, space.w_True) or
+            space.is_w(w_file, space.w_False)):
         w_file = interp_posix.fspath(space, w_file)
 
     reading = writing = creating = appending = updating = text = binary = False

@@ -127,6 +127,38 @@ def test_putenv_invalid_name():
     with pytest.raises(ValueError):
         posix.putenv("foo=bar", "xxx")
 
+
+def test_bool_file_descriptor_warning():
+    import os
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        for operation in (os.fsync, os.fchdir, os.fdopen, os.stat):
+            with pytest.raises(RuntimeWarning,
+                               match="bool is used as a file descriptor"):
+                operation(True)
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always", RuntimeWarning)
+        try:
+            os.fstat(False)
+        except OSError:
+            pass
+        assert not [w for w in seen if
+                    str(w.message) == "bool is used as a file descriptor"]
+
+
+def test_pyio_bool_file_descriptor_warning():
+    import _pyio
+    import warnings
+    with pytest.raises(RuntimeWarning,
+                       match="bool is used as a file descriptor"):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            _pyio.FileIO(True)
+
+
 if not _WIN32:
     def test_all_pathconf_defined():
         import errno

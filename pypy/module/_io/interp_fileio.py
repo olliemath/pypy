@@ -15,6 +15,7 @@ from os import O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_EXCL
 import sys, os, stat, errno
 from pypy.module._io.interp_iobase import (
     W_RawIOBase, convert_size, DEFAULT_BUFFER_SIZE)
+from pypy.module.posix.interp_posix import unwrap_file_descriptor
 
 HAS_BLKSIZE = 'st_blksize' in STAT_FIELD_TYPES
 
@@ -183,8 +184,10 @@ class W_FileIO(W_RawIOBase):
 
         fd = -1
         try:
-            fd = space.c_int_w(w_name)
+            fd = unwrap_file_descriptor(space, w_name)
         except OperationError as e:
+            if e.match(space, space.w_RuntimeWarning):
+                raise
             pass
         else:
             if fd < 0:

@@ -406,9 +406,69 @@ def test_flush_at_exit_IOError_and_ValueError():
 
         s = MyStream()
         s2 = MyStream2()
-        import sys; sys._keepalivesomewhereobscure = s
+        import sys
+        sys.unraisablehook = lambda args: None
+        sys._keepalivesomewhereobscure = s
     """)
-    space.finish() # the IOError has been ignored
+    space.finish()
+
+
+def test_io_finalizer_reports_close_error(space):
+    space.appexec([], """():
+        import io
+        import sys
+
+        reports = []
+        old_hook = sys.unraisablehook
+        sys.unraisablehook = reports.append
+        try:
+            class BrokenIO(io.IOBase):
+                closed_flag = False
+
+                @property
+                def closed(self):
+                    return self.closed_flag
+
+                def close(self):
+                    self.closed_flag = True
+                    raise RuntimeError("close failed")
+
+            stream = BrokenIO()
+            stream.__del__()
+            assert len(reports) == 1
+            report = reports[0]
+            assert report.exc_type is RuntimeError
+            assert str(report.exc_value) == "close failed"
+            assert report.object is stream
+        finally:
+            sys.unraisablehook = old_hook
+    """)
+
+
+def test_pyio_finalizer_does_not_suppress_close_error(space):
+    space.appexec([], """():
+        import _pyio
+
+        class BrokenIO(_pyio.IOBase):
+            closed_flag = False
+
+            @property
+            def closed(self):
+                return self.closed_flag
+
+            def close(self):
+                self.closed_flag = True
+                raise RuntimeError("close failed")
+
+        stream = BrokenIO()
+        try:
+            stream.__del__()
+        except RuntimeError as exc:
+            assert str(exc) == "close failed"
+        else:
+            raise AssertionError("close error was suppressed")
+    """)
+
 
 def monkeypatch_may_ignore_finalize(monkeypatch):
     from rpython.rlib import rgc

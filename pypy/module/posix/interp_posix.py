@@ -105,9 +105,10 @@ def make_dispatch_function(func, tag, allow_fd_fn=None):
     def dispatch(space, w_fname, *args):
         if allow_fd_fn is not None:
             try:
-                fd = space.c_int_w(w_fname)
-            except OperationError:
-                pass
+                fd = unwrap_file_descriptor(space, w_fname)
+            except OperationError as e:
+                if e.match(space, space.w_RuntimeWarning):
+                    raise
             else:
                 return allow_fd_fn(fd, *args)
         return func(_path_w(space, w_fname), *args)
@@ -194,6 +195,10 @@ def _unwrap_path(space, w_value, allow_fd=True, nullable=False):
 
     # File descriptor case
     if allow_fd:
+        if space.is_w(w_value, space.w_True) or space.is_w(w_value,
+                                                             space.w_False):
+            return Path(unwrap_fd(space, w_value, allowed_types),
+                        None, False, w_value)
         try:
             space.index(w_value)
         except OperationError:
@@ -251,10 +256,21 @@ DEFAULT_DIR_FD = rposix.AT_FDCWD if _HAVE_AT_FDCWD else -100
 DIR_FD_AVAILABLE = False
 
 @specialize.arg(2)
+def warn_if_fd_is_bool(space, w_value):
+    if space.is_w(w_value, space.w_True) or space.is_w(w_value, space.w_False):
+        space.warn(space.newtext("bool is used as a file descriptor"),
+                   space.w_RuntimeWarning)
+
+def unwrap_file_descriptor(space, w_value):
+    warn_if_fd_is_bool(space, w_value)
+    return space.c_int_w(w_value)
+
 def unwrap_fd(space, w_value, allowed_types='integer'):
     try:
-        result = space.c_int_w(w_value)
+        result = unwrap_file_descriptor(space, w_value)
     except OperationError as e:
+        if e.match(space, space.w_RuntimeWarning):
+            raise
         if not e.match(space, space.w_OverflowError):
             raise oefmt(space.w_TypeError,
                 "argument should be %s, not %T", allowed_types, w_value)

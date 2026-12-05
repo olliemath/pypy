@@ -2237,6 +2237,9 @@ class ObjSpace(object):
         # not os.close().  It's likely designed for 'select'.  It's irregular
         # in the sense that it expects either a real int/long or an object
         # with a fileno(), but not an object with an __int__().
+        if self.is_w(w_fd, self.w_True) or self.is_w(w_fd, self.w_False):
+            self.warn(self.newtext("bool is used as a file descriptor"),
+                      self.w_RuntimeWarning)
         if not self.isinstance_w(w_fd, self.w_int):
             try:
                 w_fileno = self.getattr(w_fd, self.newtext("fileno"))
