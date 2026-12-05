@@ -46,6 +46,18 @@ def load_tests(loader, tests, ignore):
 MODULE = __name__
 SHORT_MODULE = MODULE.split('.')[-1]
 
+
+class EnumDictTests(unittest.TestCase):
+    def test_public_enum_dict(self):
+        self.assertIn("EnumDict", enum.__all__)
+        namespace = enum.EnumDict("Color")
+        namespace["_ignore_"] = ["ignored"]
+        namespace["RED"] = 1
+        namespace["GREEN"] = 2
+        self.assertEqual(namespace.member_names, ["RED", "GREEN"])
+        self.assertIs(enum._EnumDict, enum.EnumDict)
+
+
 # for pickle tests
 try:
     class Stooges(Enum):
