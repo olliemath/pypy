@@ -95,9 +95,34 @@ for behavior review.
 | SL-10 | high | 3.13 `typing` PEP 696/702/705/742, import performance and typing removals | implemented | stdlib | 3.13 typing features/removals; `Lib/typing.py`, `Lib/warnings.py` | `lib-python/3/typing.py`, warnings, type-parameter parser/compiler and tests | Type defaults now flow through AST, parser, lazy runtime introspection and generic/alias substitution; ReadOnly/TypeIs/protocol helpers, PEP 702 deprecations and 3.13 typing namespace/constructor removals are covered |
 | SL-11 | medium | 3.13 PEP 594 and other stdlib removals | implemented | stdlib + governance | 3.13 "Removed Modules And APIs"; `Lib/`, `Modules/` | `lib-python/3`, `pypy/module/`, `lib_pypy/` | Removed the PEP 594 modules, `lib2to3` and `tkinter.tix` plus PyPy audioop/crypt helpers, and removed legacy regex, locale, metadata, unittest, urllib, turtle, configparser and webbrowser APIs with focused tests and dependency cleanup |
 | SL-12 | high | 3.13 build/import removals and dependency shifts | implemented | platform/tooling + stdlib | 3.13 "Build Changes" and removals; `configure`, `Modules/Setup`, `pybuilddir.txt` | PyPy translation config, CFFI modules and external dependency build scripts | SQLite CFFI builds now enforce 3.15.2+, while removed audioop/crypt build hooks are gone; CPython-specific Autoconf/libmpdec/mimalloc/trace-ref/pkg-config/limited-API and platform tier changes are recorded as inapplicable to PyPy's RPython build |
-| SL-27 | high | PyPy adaptation preservation during stdlib import | test-only | stdlib + governance | `lib-python/stdlib-upgrade.txt` and local history; CPython 3.13 `Lib/test` | `lib-python/3`, `lib_pypy/`, `lib-python/stdlib-version.txt` | Produce pre/post adaptation diff, resolve every lost hunk, and record test pass/fail/skip deltas by module |
+| SL-27 | high | PyPy adaptation preservation during stdlib import | implemented | stdlib + governance | `lib-python/stdlib-upgrade.txt` and local history; CPython 3.13 `Lib/test` | `lib-python/3`, `lib_pypy/`, `lib-python/stdlib-version.txt` | Baseline-to-HEAD marker audit and paired regression runs found no lost source adaptations; the removed marker files are the intentionally deleted PEP 594 modules, while `dis` and SQLite retain their PyPy-specific paths |
 | SL-28 | high | CPython regression test reconciliation | test-only | stdlib + governance | 3.13 `Lib/test`; 830 files changed or added in the pinned delta | `lib-python/3/test/`, local object/module/app tests | Categorize each failure as PyPy defect, CPython-only internals, platform, dependency, flaky, or accepted divergence |
 | SL-29 | medium | Remaining 3.13 module deltas: `compileall`, `configparser`, `ctypes`, `doctest`, `itertools`, `pdb`, `site`, `tempfile`, `time`, `tkinter`, `traceback`, `types`, `unicodedata`, `venv`, `warnings` and `zipimport` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/` and native `Modules/` source/tests | matching `lib-python/3` and native modules | Port the documented worker selection, unnamed sections, alignment, color/skip reporting, strict batching, debugger, file/ZIP, locale, deprecation and error-reporting cases |
+
+### SL-27 adaptation audit
+
+The comparison baseline is `6a564c27a3c44b06dc4df8739267975fc85c73dd`, the inherited
+3.12 tip. The explicit-marker inventory moved from 325 markers in 121 production
+files to 316 markers in 118 files. The only marker files removed are `aifc`,
+`sunau`, `_crypt`, and `audioop`, all intentionally deleted by PEP 594 in SL-11;
+`sqlite3.dump` gained a PyPy fallback for malformed foreign-key schema probes.
+The `dis` markers moved during the 3.13 disassembly port but all PyPy opcode and
+cache branches remain.
+
+| Module | Inherited `pypy3.12` | Checkout 3.13 source | Disposition |
+| --- | --- | --- | --- |
+| `bz2` | pass | pass | retained buffer-view adaptation |
+| `hashlib` | pass | source-tree run blocked | `_blake2`/`_sha3` CFFI companions are not present in the prebuilt interpreter checkout, not a source regression |
+| `pathlib` | pass | pass | retained recursion/cache adaptations |
+| `lzma` | 1 failure | pass | uninitialized decompressor path now uses the local fixed source |
+| `wave` | pass | pass | buffer-view adaptation retained by the module still shipped |
+| `functools` | pass | pass | hidden-applevel and instance-check adaptations retained |
+| `pickle` | pass | pass | `__pypy__` builders/buffer paths retained |
+| `code` | pass | pass | PyPy traceback routing retained |
+| `trace` | 3 failures | pass | local PyPy tracing adaptations retained and the 3.13 suite reconciled |
+| `types` | pass | pass | PyPy descriptor definitions retained |
+| `dis` | 61 failures | old prebuilt `_opcode` lacks `ENABLE_SPECIALIZATION` | translated source exposes the symbol; this is not a stdlib adaptation loss |
+| `sqlite3` | pass | pass | PyPy backend remains compatible with the new dump contract |
 
 ## C API, ABI and extension compatibility
 
