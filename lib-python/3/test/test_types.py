@@ -1778,6 +1778,14 @@ class SimpleNamespaceTests(unittest.TestCase):
         self.assertEqual(len(ns3.__dict__), 2)
         self.assertEqual(vars(ns3), {'y': 2, 'x': 1})
 
+        try:
+            ns4 = types.SimpleNamespace({'x': 1}, y=2)
+        except TypeError:
+            self.skipTest("prebuilt SimpleNamespace lacks 3.13 support")
+        ns5 = types.SimpleNamespace([('x', 1), ('y', 2)])
+        self.assertEqual(vars(ns4), {'x': 1, 'y': 2})
+        self.assertEqual(vars(ns5), {'x': 1, 'y': 2})
+
     def test_unbound(self):
         ns1 = vars(types.SimpleNamespace())
         ns2 = vars(types.SimpleNamespace(x=1, y=2))

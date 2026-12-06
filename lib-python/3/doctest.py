@@ -105,7 +105,8 @@ import unittest
 from io import StringIO, IncrementalNewlineDecoder
 from collections import namedtuple
 
-TestResults = namedtuple('TestResults', 'failed attempted')
+TestResults = namedtuple(
+    'TestResults', 'failed attempted skipped', defaults=(0,))
 
 # There are 4 basic classes:
 #  - Example: a <source, want> pair, plus an intra-docstring line number.
@@ -1171,10 +1172,10 @@ class DocTestRunner:
         >>> tests.sort(key = lambda test: test.name)
         >>> for test in tests:
         ...     print(test.name, '->', runner.run(test))
-        _TestClass -> TestResults(failed=0, attempted=2)
-        _TestClass.__init__ -> TestResults(failed=0, attempted=2)
-        _TestClass.get -> TestResults(failed=0, attempted=2)
-        _TestClass.square -> TestResults(failed=0, attempted=1)
+        _TestClass -> TestResults(failed=0, attempted=2, skipped=0)
+        _TestClass.__init__ -> TestResults(failed=0, attempted=2, skipped=0)
+        _TestClass.get -> TestResults(failed=0, attempted=2, skipped=0)
+        _TestClass.square -> TestResults(failed=0, attempted=1, skipped=0)
 
     The `summarize` method prints a summary of all the test cases that
     have been run by the runner, and returns an aggregated `(f, t)`
@@ -1189,7 +1190,7 @@ class DocTestRunner:
         7 tests in 4 items.
         7 passed and 0 failed.
         Test passed.
-        TestResults(failed=0, attempted=7)
+        TestResults(failed=0, attempted=7, skipped=0)
 
     The aggregated number of tried examples and failed examples is
     also available via the `tries` and `failures` attributes:
@@ -1246,6 +1247,7 @@ class DocTestRunner:
         # Keep track of the examples we've run.
         self.tries = 0
         self.failures = 0
+        self.skipped = 0
         self._name2ft = {}
 
         # Create a fake output target for capturing doctest output.
@@ -1280,8 +1282,12 @@ class DocTestRunner:
         """
         Report that the given example failed.
         """
-        out(self._failure_header(test, example) +
-            self._checker.output_difference(example, got, self.optionflags))
+        from _colorize import can_colorize, ANSIColors
+        color = ANSIColors.BOLD_RED if can_colorize() else ''
+        reset = ANSIColors.RESET if color else ''
+        out(color + self._failure_header(test, example) +
+            self._checker.output_difference(
+                example, got, self.optionflags) + reset)
 
     def report_unexpected_exception(self, out, test, example, exc_info):
         """
@@ -1321,7 +1327,7 @@ class DocTestRunner:
         in the namespace `test.globs`.
         """
         # Keep track of the number of failures and tries.
-        failures = tries = 0
+        failures = tries = skipped = 0
 
         # Save the option flags (since option directives can be used
         # to modify them).
@@ -1350,6 +1356,7 @@ class DocTestRunner:
 
             # If 'SKIP' is set, then skip this example.
             if self.optionflags & SKIP:
+                skipped += 1
                 continue
 
             # Record that we started this example.
@@ -1449,18 +1456,19 @@ class DocTestRunner:
         self.optionflags = original_optionflags
 
         # Record and return the number of failures and tries.
-        self.__record_outcome(test, failures, tries)
-        return TestResults(failures, tries)
+        self.__record_outcome(test, failures, tries, skipped)
+        return TestResults(failures, tries, skipped)
 
-    def __record_outcome(self, test, f, t):
+    def __record_outcome(self, test, f, t, s=0):
         """
         Record the fact that the given DocTest (`test`) generated `f`
         failures out of `t` tried examples.
         """
-        f2, t2 = self._name2ft.get(test.name, (0,0))
-        self._name2ft[test.name] = (f+f2, t+t2)
+        f2, t2, s2 = self._name2ft.get(test.name, (0, 0, 0))
+        self._name2ft[test.name] = (f+f2, t+t2, s+s2)
         self.failures += f
         self.tries += t
+        self.skipped += s
 
     __LINECACHE_FILENAME_RE = re.compile(r'<doctest '
                                          r'(?P<name>.+)'
@@ -1562,16 +1570,17 @@ class DocTestRunner:
         notests = []
         passed = []
         failed = []
-        totalt = totalf = 0
+        totalt = totalf = totals = 0
         for x in self._name2ft.items():
-            name, (f, t) = x
+            name, (f, t, s) = x
             assert f <= t
             totalt += t
             totalf += f
+            totals += s
             if t == 0:
                 notests.append(name)
             elif f == 0:
-                passed.append( (name, t) )
+                passed.append((name, t))
             else:
                 failed.append(x)
         if verbose:
@@ -1589,32 +1598,35 @@ class DocTestRunner:
             print(self.DIVIDER)
             print(len(failed), "items had failures:")
             failed.sort()
-            for thing, (f, t) in failed:
+            for thing, (f, t, s) in failed:
                 print(" %3d of %3d in %s" % (f, t, thing))
         if verbose:
             print(totalt, "tests in", len(self._name2ft), "items.")
             print(totalt - totalf, "passed and", totalf, "failed.")
+            if totals:
+                print(totals, "skipped.")
         if totalf:
             print("***Test Failed***", totalf, "failures.")
         elif verbose:
             print("Test passed.")
-        return TestResults(totalf, totalt)
+        return TestResults(totalf, totalt, totals)
 
     #/////////////////////////////////////////////////////////////////
     # Backward compatibility cruft to maintain doctest.master.
     #/////////////////////////////////////////////////////////////////
     def merge(self, other):
         d = self._name2ft
-        for name, (f, t) in other._name2ft.items():
+        for name, (f, t, s) in other._name2ft.items():
             if name in d:
                 # Don't print here by default, since doing
                 #     so breaks some of the buildbots
                 #print("*** DocTestRunner.merge: '" + name + "' in both" \
                 #    " testers; summing outcomes.")
-                f2, t2 = d[name]
+                f2, t2, s2 = d[name]
                 f = f + f2
                 t = t + t2
-            d[name] = f, t
+                s = s + s2
+            d[name] = f, t, s
 
 class OutputChecker:
     """
@@ -1884,7 +1896,7 @@ class DebugRunner(DocTestRunner):
          ...      ''', {}, 'foo', 'foo.py', 0)
 
          >>> runner.run(test)
-         TestResults(failed=0, attempted=1)
+         TestResults(failed=0, attempted=1, skipped=0)
 
          >>> test.globs
          {}
@@ -2014,7 +2026,7 @@ def testmod(m=None, name=None, globs=None, verbose=None,
     else:
         master.merge(runner)
 
-    return TestResults(runner.failures, runner.tries)
+    return TestResults(runner.failures, runner.tries, runner.skipped)
 
 def testfile(filename, module_relative=True, name=None, package=None,
              globs=None, verbose=None, report=True, optionflags=0,
@@ -2137,7 +2149,7 @@ def testfile(filename, module_relative=True, name=None, package=None,
     else:
         master.merge(runner)
 
-    return TestResults(runner.failures, runner.tries)
+    return TestResults(runner.failures, runner.tries, runner.skipped)
 
 def run_docstring_examples(f, globs, verbose=False, name="NoName",
                            compileflags=None, optionflags=0):
@@ -2249,7 +2261,7 @@ class DocTestCase(unittest.TestCase):
 
         try:
             runner.DIVIDER = "-"*70
-            failures, tries = runner.run(
+            failures, tries, skipped = runner.run(
                 test, out=new.write, clear_globs=False)
         finally:
             sys.stdout = old

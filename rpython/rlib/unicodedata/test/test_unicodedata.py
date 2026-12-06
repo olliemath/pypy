@@ -8,10 +8,14 @@ import pytest
 from rpython.rlib.unicodedata import (
     unicodedb_3_2_0, unicodedb_5_2_0,
     unicodedb_11_0_0, unicodedb_12_1_0, unicodedb_13_0_0,
-    unicodedb_14_0_0, unicodedb_15_0_0)
+    unicodedb_14_0_0, unicodedb_15_0_0, unicodedb_15_1_0)
 
 
 class TestUnicodeData(object):
+    def test_unicode_15_1_version_and_new_property_data(self):
+        assert unicodedb_15_1_0.version == '15.1.0'
+        assert unicodedb_15_1_0.name(0x1e4f9) == 'NAG MUNDARI DIGIT NINE'
+
     def test_all_charnames_2bytes(self):
         if unicodedata.unidata_version != '5.2.0':
             py.test.skip('Needs python with unicode 5.2.0 database.')

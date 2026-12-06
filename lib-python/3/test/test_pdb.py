@@ -3,6 +3,7 @@
 import doctest
 import os
 import pdb
+import bdb
 import sys
 import types
 import codecs
@@ -2106,6 +2107,15 @@ def test_pdb_issue_gh_65052():
 class PdbTestCase(unittest.TestCase):
     def tearDown(self):
         os_helper.unlink(os_helper.TESTFN)
+
+    def test_set_trace_enters_current_frame_immediately(self):
+        debugger = pdb.Pdb(readrc=False)
+        debugger.quitting = False
+        frame = sys._getframe()
+        with patch.object(debugger, 'user_line') as user_line:
+            with patch.object(bdb.Bdb, 'set_trace'), patch('sys.settrace'):
+                debugger.set_trace(frame)
+        user_line.assert_called_once_with(frame)
 
     @unittest.skipIf(sys.flags.safe_path,
                      'PYTHONSAFEPATH changes default sys.path')

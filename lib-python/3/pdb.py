@@ -155,7 +155,8 @@ class _ScriptTarget(str):
             sys.exit(1)
 
         # Replace pdb's dir with script's dir in front of module search path.
-        sys.path[0] = os.path.dirname(self)
+        if not sys.flags.safe_path:
+            sys.path[0] = os.path.dirname(self)
 
     @property
     def filename(self):
@@ -282,6 +283,17 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self.message("\nProgram interrupted. (Use 'cont' to resume).")
         self.set_step()
         self.set_trace(frame)
+
+    def set_trace(self, frame=None):
+        if frame is None:
+            frame = sys._getframe().f_back
+        bdb.Bdb.set_trace(self, frame)
+        sys.settrace(None)
+        try:
+            self.user_line(frame)
+        finally:
+            if not self.quitting:
+                sys.settrace(self.trace_dispatch)
 
     def reset(self):
         bdb.Bdb.reset(self)

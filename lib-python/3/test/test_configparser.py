@@ -9,6 +9,32 @@ from test import support
 from test.support import os_helper
 
 
+class UnnamedSectionTests(unittest.TestCase):
+    def test_unnamed_section_roundtrip(self):
+        parser = configparser.ConfigParser(allow_unnamed_section=True)
+        parser.read_string("answer = 42\n[section]\nkey = value\n")
+        self.assertEqual(
+            dict(parser[configparser.UNNAMED_SECTION]), {"answer": "42"})
+        parser[configparser.UNNAMED_SECTION]["more"] = "yes"
+        output = io.StringIO()
+        parser.write(output)
+        self.assertTrue(output.getvalue().startswith("answer = 42\n"))
+
+        restored = configparser.ConfigParser(
+            allow_unnamed_section=True)
+        restored.read_string(output.getvalue())
+        self.assertEqual(
+            dict(restored[configparser.UNNAMED_SECTION]),
+            {"answer": "42", "more": "yes"})
+
+    def test_unnamed_section_requires_opt_in(self):
+        parser = configparser.ConfigParser()
+        with self.assertRaises(configparser.MissingSectionHeaderError):
+            parser.read_string("answer = 42\n")
+        with self.assertRaises(ValueError):
+            parser.add_section(configparser.UNNAMED_SECTION)
+
+
 class SortedDict(collections.UserDict):
 
     def items(self):

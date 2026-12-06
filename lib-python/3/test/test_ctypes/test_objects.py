@@ -60,7 +60,8 @@ import test.test_ctypes.test_objects
 
 class TestCase(unittest.TestCase):
     def test(self):
-        failures, tests = doctest.testmod(test.test_ctypes.test_objects)
+        failures, tests, skipped = doctest.testmod(
+            test.test_ctypes.test_objects)
         self.assertFalse(failures, 'doctests failed, see output above')
 
 if __name__ == '__main__':

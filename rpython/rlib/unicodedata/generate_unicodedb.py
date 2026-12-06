@@ -250,7 +250,12 @@ def read_unicodedata(files):
         if not line:
             continue
 
-        r, p = line.split(";")
+        fields = line.split(";")
+        r, p = fields[:2]
+        # Unicode 15.1 added Indic_Conjunct_Break values as a third field.
+        # The generated runtime database does not expose that property.
+        if len(fields) > 2:
+            continue
         r = r.strip()
         p = p.strip()
         if ".." in r:
@@ -810,7 +815,7 @@ def writeUnicodedata(version, version_tuple, table, outfile, base):
                         " 0x2B740 <= code <= 0x2CEA1 or"
                         " 0x2CEB0 <= code <= 0x2EBE0) or"
                         " 0x30000 <= code <= 0x3134A")
-    elif version_tuple == (15, 0, 0):
+    elif version_tuple in ((15, 0, 0), (15, 1, 0)):
         cjk_interval = ("(0x3400 <= code <= 0x4DBF or"
                         " 0x4E00 <= code <= 0x9FFF or"
                         " 0x20000 <= code <= 0x2A6DF or"

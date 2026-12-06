@@ -97,7 +97,7 @@ for behavior review.
 | SL-12 | high | 3.13 build/import removals and dependency shifts | implemented | platform/tooling + stdlib | 3.13 "Build Changes" and removals; `configure`, `Modules/Setup`, `pybuilddir.txt` | PyPy translation config, CFFI modules and external dependency build scripts | SQLite CFFI builds now enforce 3.15.2+, while removed audioop/crypt build hooks are gone; CPython-specific Autoconf/libmpdec/mimalloc/trace-ref/pkg-config/limited-API and platform tier changes are recorded as inapplicable to PyPy's RPython build |
 | SL-27 | high | PyPy adaptation preservation during stdlib import | implemented | stdlib + governance | `lib-python/stdlib-upgrade.txt` and local history; CPython 3.13 `Lib/test` | `lib-python/3`, `lib_pypy/`, `lib-python/stdlib-version.txt` | Baseline-to-HEAD marker audit and paired regression runs found no lost source adaptations; the removed marker files are the intentionally deleted PEP 594 modules, while `dis` and SQLite retain their PyPy-specific paths |
 | SL-28 | high | CPython regression test reconciliation | implemented | stdlib + governance | 3.13 `Lib/test`; 830 files changed or added in the pinned delta | `lib-python/3/test/`, local object/module/app tests | A 477-file full run reconciled the failures; source defects in dumb DBM, venv upgrade, type aliases, locale exports and `_io` test teardown were fixed, with every residual assigned to native/prebuilt, mixed-layout, or CPython-internal capability categories below |
-| SL-29 | medium | Remaining 3.13 module deltas: `compileall`, `configparser`, `ctypes`, `doctest`, `itertools`, `pdb`, `site`, `tempfile`, `time`, `tkinter`, `traceback`, `types`, `unicodedata`, `venv`, `warnings` and `zipimport` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/` and native `Modules/` source/tests | matching `lib-python/3` and native modules | Port the documented worker selection, unnamed sections, alignment, color/skip reporting, strict batching, debugger, file/ZIP, locale, deprecation and error-reporting cases |
+| SL-29 | medium | Remaining 3.13 module deltas: `compileall`, `configparser`, `ctypes`, `doctest`, `itertools`, `pdb`, `site`, `tempfile`, `time`, `tkinter`, `traceback`, `types`, `unicodedata`, `venv`, `warnings` and `zipimport` | implemented | stdlib | 3.13 improved modules; corresponding `Lib/` and native `Modules/` source/tests | matching `lib-python/3` and native modules | Worker/unnamed-section, doctest skip/color, strict batching, immediate PDB, Tk widget/image APIs, traceback metadata, namespace initialization, Unicode 15.1 and SCM-ignore behavior are covered; already-landed ctypes/site/tempfile/warnings/ZIP64 behavior is retained |
 
 ### SL-27 adaptation audit
 
@@ -150,6 +150,30 @@ warnings and interpreter position/error behavior). The mixed-layout group comes
 from subprocesses resolving the installed 3.12 stdlib/support while the parent
 test process resolves checkout 3.13 source. No remaining failure was classified
 as a lost PyPy stdlib adaptation.
+
+### SL-29 remaining-module audit
+
+| Module | 3.13 implementation |
+| --- | --- |
+| `compileall` | CLI concurrency defaults to worker auto-selection, exercising `os.process_cpu_count` through `ProcessPoolExecutor` |
+| `configparser` | `allow_unnamed_section` and `UNNAMED_SECTION` parse, mutate and round-trip top-level options |
+| `ctypes` / `tempfile` | Existing PyPy metaclass and `0o700` directory-creation implementations already satisfy the observable contract; focused suites pass |
+| `doctest` | `TestResults.skipped` is recorded while two-item unpacking remains compatible, and failures use the shared color policy |
+| `itertools` | `batched(..., strict=True)` rejects an incomplete final batch |
+| `pdb` | `set_trace()` enters at the current call frame, and debugger scripts retain `-P`/safe-path behavior |
+| `site` | UTF-8-first `.pth` decoding was already present |
+| `time` | Windows wall time uses `GetSystemTimePreciseAsFileTime`; monotonic time already delegates to the 3.13 PyTime implementation using `QueryPerformanceCounter` |
+| `tkinter` | Busy/after-info APIs, enhanced WM and text-count results, and `PhotoImage` copy/read/data/write options were added |
+| `traceback` | `exc_type_str`, `save_exc_type`, deprecated `exc_type`, and recursive `show_group` formatting are available |
+| `types` | `SimpleNamespace` accepts one mapping or iterable of pairs |
+| `unicodedata` | Generated and selected Unicode 15.1 database; `stringprep` is pinned to 15.1 |
+| `venv` | Opt-in/opt-out SCM ignore file API and `--without-scm-ignore-files` create `.gitignore` |
+| `warnings` / `zipimport` | PEP 702 decorator and ZIP64/cache behavior were already implemented in SL-10 and SL-09 |
+
+The direct checkout validation used the pre-3.13 prebuilt interpreter, so the
+native-only updates (`itertools`, `SimpleNamespace`, Windows clock selection,
+Tkinter CFFI and frozen zipimport) compile in source or run focused RPython
+tests but require a translated 3.13 interpreter for end-to-end execution.
 
 ## C API, ABI and extension compatibility
 

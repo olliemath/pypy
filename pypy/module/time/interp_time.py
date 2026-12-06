@@ -343,9 +343,10 @@ _PyTime_GetSystemClockWithInfo = external("_PyTime_GetSystemClockWithInfo",
 _PyTime_AsSecondsDouble = external("_PyTime_AsSecondsDouble", [pytime_t], rffi.DOUBLE)
 
 if _WIN:
-    _GetSystemTimeAsFileTime = rwin32.winexternal('GetSystemTimeAsFileTime',
-                                                  [lltype.Ptr(rwin32.FILETIME)],
-                                                  lltype.Void)
+    _GetSystemTimePreciseAsFileTime = rwin32.winexternal(
+        'GetSystemTimePreciseAsFileTime',
+        [lltype.Ptr(rwin32.FILETIME)],
+        lltype.Void)
     LPDWORD = rwin32.LPDWORD
     _GetSystemTimeAdjustment = rwin32.winexternal(
                                             'GetSystemTimeAdjustment',
@@ -353,7 +354,7 @@ if _WIN:
                                             rffi.INT)
     def _gettimeofday_impl(space, w_info, return_ns):
         with lltype.scoped_alloc(rwin32.FILETIME) as system_time:
-            _GetSystemTimeAsFileTime(system_time)
+            _GetSystemTimePreciseAsFileTime(system_time)
             quad_part = (system_time.c_dwLowDateTime |
                          (r_ulonglong(system_time.c_dwHighDateTime) << 32))
             # 11,644,473,600,000,000: number of microseconds between
@@ -374,8 +375,8 @@ if _WIN:
                     _GetSystemTimeAdjustment(time_adjustment, time_increment,
                                              is_time_adjustment_disabled)
 
-                    _setinfo(space, w_info, "GetSystemTimeAsFileTime()",
-                             intmask(time_increment[0]) * 1e-7, False, True)
+                    _setinfo(space, w_info, "GetSystemTimePreciseAsFileTime()",
+                             1e-6, False, True)
             if return_ns:
                 return space.newint(tolong(microseconds10x) * 10**2)
             else:

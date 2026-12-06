@@ -169,7 +169,14 @@ class SimpleNamespace:
 
 SimpleNamespace(**kwargs)"""
 
-    def __init__(self, **kwargs):
+    def __init__(self, *args, **kwargs):
+        if len(args) > 1:
+            raise TypeError(
+                "SimpleNamespace expected at most 1 argument, got %d" %
+                len(args)
+            )
+        if args:
+            self.__dict__.update(args[0])
         self.__dict__.update(kwargs)
 
     def __repr__(self):

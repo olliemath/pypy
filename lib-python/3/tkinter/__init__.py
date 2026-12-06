@@ -903,6 +903,47 @@ class Misc:
             pass
         self.tk.call('after', 'cancel', id)
 
+    def after_info(self, id=None):
+        """Return information about pending after callbacks."""
+        if id is None:
+            return self.tk.splitlist(self.tk.call('after', 'info'))
+        info = self.tk.splitlist(self.tk.call('after', 'info', id))
+        script = info[0]
+        func = getattr(self.tk, "_tclCommands", {}).get(script, script)
+        return (func, info[1]) if len(info) > 1 else (func,)
+
+    def tk_busy_hold(self, window=None):
+        self.tk.call('tk', 'busy', 'hold',
+                     self._w if window is None else window)
+
+    def tk_busy_configure(self, window=None, **options):
+        if window is None:
+            window = self._w
+        return self.tk.call(
+            ('tk', 'busy', 'configure', window) +
+            self._options(options))
+
+    def tk_busy_cget(self, option, window=None):
+        if window is None:
+            window = self._w
+        return self.tk.call('tk', 'busy', 'cget', window, '-' + option)
+
+    def tk_busy_forget(self, window=None):
+        self.tk.call('tk', 'busy', 'forget',
+                     self._w if window is None else window)
+
+    def tk_busy_current(self, pattern=None):
+        return self.tk.splitlist(self.tk.call(
+            'tk', 'busy', 'current',
+            pattern) if pattern is not None else
+            self.tk.call('tk', 'busy', 'current'))
+
+    def tk_busy_status(self, window=None):
+        if window is None:
+            window = self._w
+        return self.tk.getboolean(self.tk.call(
+            'tk', 'busy', 'status', window))
+
     def bell(self, displayof=0):
         """Ring a display's bell."""
         self.tk.call(('bell',) + self._displayof(displayof))
@@ -2035,7 +2076,7 @@ class Wm:
 
     aspect = wm_aspect
 
-    def wm_attributes(self, *args):
+    def wm_attributes(self, *args, return_python_dict=False, **kwargs):
         """This subcommand returns or sets platform specific attributes
 
         The first form returns a list of the platform specific flags and
@@ -2053,8 +2094,22 @@ class Wm:
 
         On Unix, there are currently no special attribute values.
         """
-        args = ('wm', 'attributes', self._w) + args
-        return self.tk.call(args)
+        call_args = list(args)
+        if len(call_args) == 1 and call_args[0] and call_args[0][0] == '-':
+            pass
+        elif len(call_args) == 1:
+            call_args[0] = '-' + call_args[0]
+        for key, value in kwargs.items():
+            call_args.extend(('-' + key, value))
+        result = self.tk.call(
+            ('wm', 'attributes', self._w, *call_args))
+        if return_python_dict:
+            values = self.tk.splitlist(result)
+            return {
+                str(values[i]).lstrip('-'): values[i + 1]
+                for i in range(0, len(values), 2)
+            }
+        return result
 
     attributes = wm_attributes
 
@@ -3676,7 +3731,7 @@ class Text(Widget, XView, YView):
         return self.tk.getboolean(self.tk.call(
             self._w, 'compare', index1, op, index2))
 
-    def count(self, index1, index2, *args): # new in Tk 8.5
+    def count(self, index1, index2, *args, return_ints=False): # new in Tk 8.5
         """Counts the number of relevant things between the two indices.
         If index1 is after index2, the result will be a negative number
         (and this holds for each of the possible options).
@@ -3691,10 +3746,13 @@ class Text(Widget, XView, YView):
         args = ['-%s' % arg for arg in args]
         args += [index1, index2]
         res = self.tk.call(self._w, 'count', *args) or None
+        if return_ints:
+            values = self.tk.splitlist(res)
+            return self.tk.getint(values[0]) if len(values) == 1 else tuple(
+                self.tk.getint(value) for value in values)
         if res is not None and len(args) <= 3:
-            return (res, )
-        else:
-            return res
+            return (res,)
+        return res
 
     def debug(self, boolean=None):
         """Turn on the internal consistency checks of the B-Tree inside the text
@@ -4182,30 +4240,53 @@ class PhotoImage(Image):
         return self.tk.call(self.name, 'cget', '-' + key)
     # XXX copy -from, -to, ...?
 
-    def copy(self):
+    def copy_replace(self, source, *, from_coords=None, to=None,
+                     shrink=False, zoom=None, subsample=None):
+        """Copy a region from *source* into this image."""
+        args = [self.name, 'copy', source]
+        if from_coords:
+            args.extend(('-from', *from_coords))
+        if to:
+            args.extend(('-to', *to))
+        if shrink:
+            args.append('-shrink')
+        if zoom:
+            args.extend(('-zoom', *zoom))
+        if subsample:
+            args.extend(('-subsample', *subsample))
+        self.tk.call(tuple(args))
+        return None
+
+    def copy(self, *, from_coords=None, zoom=None, subsample=None):
         """Return a new PhotoImage with the same image as this widget."""
         destImage = PhotoImage(master=self.tk)
-        self.tk.call(destImage, 'copy', self.name)
+        destImage.copy_replace(
+            self.name, from_coords=from_coords, zoom=zoom,
+            subsample=subsample)
         return destImage
 
-    def zoom(self, x, y=''):
+    def zoom(self, x, y='', *, from_coords=None):
         """Return a new PhotoImage with the same image as this widget
         but zoom it with a factor of x in the X direction and y in the Y
         direction.  If y is not given, the default value is the same as x.
         """
         destImage = PhotoImage(master=self.tk)
         if y=='': y=x
-        self.tk.call(destImage, 'copy', self.name, '-zoom',x,y)
+        self.tk.call(
+            destImage, 'copy', self.name, '-zoom', x, y,
+            *(('-from',) + tuple(from_coords) if from_coords else ()))
         return destImage
 
-    def subsample(self, x, y=''):
+    def subsample(self, x, y='', *, from_coords=None):
         """Return a new PhotoImage based on the same image as this widget
         but use only every Xth or Yth pixel.  If y is not given, the
         default value is the same as x.
         """
         destImage = PhotoImage(master=self.tk)
         if y=='': y=x
-        self.tk.call(destImage, 'copy', self.name, '-subsample',x,y)
+        self.tk.call(
+            destImage, 'copy', self.name, '-subsample', x, y,
+            *(('-from',) + tuple(from_coords) if from_coords else ()))
         return destImage
 
     def get(self, x, y):
@@ -4221,9 +4302,27 @@ class PhotoImage(Image):
                 to = to[1:]
             args = args + ('-to',) + tuple(to)
         self.tk.call(args)
-    # XXX read
+    def read(self, filename, format=None):
+        args = (self.name, 'read', filename)
+        if format:
+            args += ('-format', format)
+        self.tk.call(args)
 
-    def write(self, filename, format=None, from_coords=None):
+    def data(self, format=None, *, from_coords=None,
+             grayscale=False, background=None):
+        args = (self.name, 'data')
+        if format:
+            args += ('-format', format)
+        if from_coords:
+            args += ('-from', *from_coords)
+        if grayscale:
+            args += ('-grayscale',)
+        if background is not None:
+            args += ('-background', background)
+        return self.tk.call(args)
+
+    def write(self, filename, format=None, from_coords=None, *,
+              background=None, grayscale=False):
         """Write image to file FILENAME in FORMAT starting from
         position FROM_COORDS."""
         args = (self.name, 'write', filename)
@@ -4231,6 +4330,10 @@ class PhotoImage(Image):
             args = args + ('-format', format)
         if from_coords:
             args = args + ('-from',) + tuple(from_coords)
+        if background is not None:
+            args += ('-background', background)
+        if grayscale:
+            args += ('-grayscale',)
         self.tk.call(args)
 
     def transparency_get(self, x, y):

@@ -48,7 +48,7 @@ class EnvBuilder:
 
     def __init__(self, system_site_packages=False, clear=False,
                  symlinks=False, upgrade=False, with_pip=False, prompt=None,
-                 upgrade_deps=False):
+                 upgrade_deps=False, *, scm_ignore_files=frozenset({'git'})):
         self.system_site_packages = system_site_packages
         self.clear = clear
         self.symlinks = symlinks
@@ -59,6 +59,12 @@ class EnvBuilder:
             prompt = os.path.basename(os.getcwd())
         self.prompt = prompt
         self.upgrade_deps = upgrade_deps
+        self.scm_ignore_files = frozenset(scm_ignore_files)
+        unknown = self.scm_ignore_files - {'git'}
+        if unknown:
+            raise ValueError(
+                f"Unsupported SCM ignore files: {', '.join(sorted(unknown))}"
+            )
 
     def create(self, env_dir):
         """
@@ -80,6 +86,7 @@ class EnvBuilder:
         if not self.upgrade:
             self.setup_scripts(context)
             self.post_setup(context)
+            self.create_scm_ignore_files(context)
         if true_system_site_packages:
             # We had set it to False before, now
             # restore it and rewrite the configuration
@@ -490,6 +497,16 @@ class EnvBuilder:
         """
         pass
 
+    def create_scm_ignore_files(self, context):
+        for scm in self.scm_ignore_files:
+            getattr(self, f'create_{scm}_ignore_file')(context)
+
+    def create_git_ignore_file(self, context):
+        gitignore = os.path.join(context.env_dir, '.gitignore')
+        with open(gitignore, 'w', encoding='utf-8') as f:
+            f.write('# Created by venv; see https://docs.python.org/3/library/venv.html\n'
+                    '*\n')
+
     def replace_variables(self, text, context):
         """
         Replace variable placeholders in script text with context-specific
@@ -598,11 +615,13 @@ class EnvBuilder:
 
 
 def create(env_dir, system_site_packages=False, clear=False,
-           symlinks=False, with_pip=False, prompt=None, upgrade_deps=False):
+           symlinks=False, with_pip=False, prompt=None, upgrade_deps=False,
+           *, scm_ignore_files=frozenset({'git'})):
     """Create a virtual environment in a directory."""
     builder = EnvBuilder(system_site_packages=system_site_packages,
                          clear=clear, symlinks=symlinks, with_pip=with_pip,
-                         prompt=prompt, upgrade_deps=upgrade_deps)
+                         prompt=prompt, upgrade_deps=upgrade_deps,
+                         scm_ignore_files=scm_ignore_files)
     builder.create(env_dir)
 
 
@@ -662,6 +681,10 @@ def main(args=None):
                         dest='upgrade_deps',
                         help=f'Upgrade core dependencies ({", ".join(CORE_VENV_DEPS)}) '
                              'to the latest version in PyPI')
+    parser.add_argument('--without-scm-ignore-files', dest='scm_ignore_files',
+                        action='store_const', const=frozenset(),
+                        default=frozenset({'git'}),
+                        help='Skips adding SCM ignore files to the environment.')
     options = parser.parse_args(args)
     if options.upgrade and options.clear:
         raise ValueError('you cannot supply --upgrade and --clear together.')
@@ -671,7 +694,8 @@ def main(args=None):
                          upgrade=options.upgrade,
                          with_pip=options.with_pip,
                          prompt=options.prompt,
-                         upgrade_deps=options.upgrade_deps)
+                         upgrade_deps=options.upgrade_deps,
+                         scm_ignore_files=options.scm_ignore_files)
     for d in options.dirs:
         builder.create(d)
 

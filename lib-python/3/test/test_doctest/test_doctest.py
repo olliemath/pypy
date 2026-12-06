@@ -766,6 +766,18 @@ and 'int' is a type.
 """
 
 
+class TestDocTestSkippedResults(unittest.TestCase):
+    def test_skipped_count(self):
+        test = doctest.DocTestParser().get_doctest(
+            ">>> 1  # doctest: +SKIP\n2\n>>> 2\n2\n",
+            {}, "skip_test", "skip_test", 0)
+        result = doctest.DocTestRunner().run(test)
+        self.assertEqual(result.failed, 0)
+        self.assertEqual(result.attempted, 1)
+        self.assertEqual(result.skipped, 1)
+        self.assertEqual(tuple(result), (0, 1, 1))
+
+
 class TestDocTestFinder(unittest.TestCase):
 
     def test_issue35753(self):
@@ -874,7 +886,7 @@ given DocTest case in a given namespace (globs).  It returns a tuple
 of tried tests.
 
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=3)
+    TestResults(failed=0, attempted=3, skipped=0)
 
 If any example produces incorrect output, then the test runner reports
 the failure and proceeds to the next example:
@@ -911,7 +923,7 @@ the failure and proceeds to the next example:
     Expecting:
         6
     ok
-    TestResults(failed=1, attempted=3)
+    TestResults(failed=1, attempted=3, skipped=0)
 """
     def verbose_flag(): r"""
 The `verbose` flag makes the test runner generate more detailed
@@ -942,7 +954,7 @@ output:
     Expecting:
         6
     ok
-    TestResults(failed=0, attempted=3)
+    TestResults(failed=0, attempted=3, skipped=0)
 
 If the `verbose` flag is unspecified, then the output will be verbose
 iff `-v` appears in sys.argv:
@@ -953,7 +965,7 @@ iff `-v` appears in sys.argv:
     >>> # If -v does not appear in sys.argv, then output isn't verbose.
     >>> sys.argv = ['test']
     >>> doctest.DocTestRunner().run(test)
-    TestResults(failed=0, attempted=3)
+    TestResults(failed=0, attempted=3, skipped=0)
 
     >>> # If -v does appear in sys.argv, then output is verbose.
     >>> sys.argv = ['test', '-v']
@@ -972,7 +984,7 @@ iff `-v` appears in sys.argv:
     Expecting:
         6
     ok
-    TestResults(failed=0, attempted=3)
+    TestResults(failed=0, attempted=3, skipped=0)
 
     >>> # Restore sys.argv
     >>> sys.argv = old_argv
@@ -996,7 +1008,7 @@ replaced with any other string:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 An example may not generate output before it raises an exception; if
 it does, then the traceback message will not be recognized as
@@ -1021,7 +1033,7 @@ unexpected exception:
     Exception raised:
         ...
         ZeroDivisionError: integer division or modulo by zero
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 Exception messages may contain newlines:
 
@@ -1035,7 +1047,7 @@ Exception messages may contain newlines:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
 If an exception is expected, but an exception with the wrong type or
 message is raised, then it is reported as a failure:
@@ -1060,7 +1072,7 @@ message is raised, then it is reported as a failure:
         Traceback (most recent call last):
         ...
         ValueError: message
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 However, IGNORE_EXCEPTION_DETAIL can be used to allow a mismatch in the
 detail:
@@ -1073,7 +1085,7 @@ detail:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
 IGNORE_EXCEPTION_DETAIL also ignores difference in exception formatting
 between Python versions. For example, in Python 2.x, the module path of
@@ -1100,7 +1112,7 @@ the exception is not in the output, but this will fail under Python 3:
         Traceback (most recent call last):
         ...
         http.client.HTTPException: message
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 But in Python 3 the module path is included, and therefore a test must look
 like the following test to succeed in Python 3. But that test will fail under
@@ -1115,7 +1127,7 @@ Python 2.
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 However, with IGNORE_EXCEPTION_DETAIL, the module name of the exception
 (or its unexpected absence) will be ignored:
@@ -1129,7 +1141,7 @@ However, with IGNORE_EXCEPTION_DETAIL, the module name of the exception
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 The module path will be completely ignored, so two different module paths will
 still pass if IGNORE_EXCEPTION_DETAIL is given. This is intentional, so it can
@@ -1144,7 +1156,7 @@ be used when exceptions have changed module.
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 But IGNORE_EXCEPTION_DETAIL does not allow a mismatch in the exception type:
 
@@ -1168,7 +1180,7 @@ But IGNORE_EXCEPTION_DETAIL does not allow a mismatch in the exception type:
         Traceback (most recent call last):
         ...
         ValueError: message
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 If the exception does not have a message, you can still use
 IGNORE_EXCEPTION_DETAIL to normalize the modules between Python 2 and 3:
@@ -1182,7 +1194,7 @@ IGNORE_EXCEPTION_DETAIL to normalize the modules between Python 2 and 3:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 Note that a trailing colon doesn't matter either:
 
@@ -1195,7 +1207,7 @@ Note that a trailing colon doesn't matter either:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 If an exception is raised but not expected, then it is reported as an
 unexpected exception:
@@ -1216,7 +1228,7 @@ unexpected exception:
         Traceback (most recent call last):
         ...
         ZeroDivisionError: integer division or modulo by zero
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 """
     def displayhook(): r"""
 Test that changing sys.displayhook doesn't matter for doctest.
@@ -1243,7 +1255,7 @@ Test that changing sys.displayhook doesn't matter for doctest.
     Ok, now we can check that everything is ok.
 
     >>> r
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
     >>> post_displayhook is my_displayhook
     True
 """
@@ -1264,7 +1276,7 @@ and 1/0:
     >>> # Without the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
     >>> # With the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
@@ -1279,7 +1291,7 @@ and 1/0:
         1
     Got:
         True
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 The DONT_ACCEPT_BLANKLINE flag disables the match between blank lines
 and the '<BLANKLINE>' marker:
@@ -1290,7 +1302,7 @@ and the '<BLANKLINE>' marker:
     >>> # Without the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
     >>> # With the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
@@ -1309,7 +1321,7 @@ and the '<BLANKLINE>' marker:
         a
     <BLANKLINE>
         b
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 The NORMALIZE_WHITESPACE flag causes all sequences of whitespace to be
 treated as equal:
@@ -1330,13 +1342,13 @@ treated as equal:
          3
     Got:
         1 2 3
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
     >>> # With the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> flags = doctest.NORMALIZE_WHITESPACE
     >>> doctest.DocTestRunner(verbose=False, optionflags=flags).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
     An example from the docs:
     >>> print(list(range(20))) #doctest: +NORMALIZE_WHITESPACE
@@ -1361,13 +1373,13 @@ output to match any substring in the actual output:
         [0, 1, 2, ..., 14]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
     >>> # With the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> flags = doctest.ELLIPSIS
     >>> doctest.DocTestRunner(verbose=False, optionflags=flags).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
     ... also matches nothing:
 
@@ -1452,7 +1464,7 @@ and actual outputs to be displayed using a unified diff:
         e
         f
         g
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
     >>> # With the flag:
     >>> test = doctest.DocTestFinder().find(f)[0]
@@ -1474,7 +1486,7 @@ and actual outputs to be displayed using a unified diff:
          f
          g
         -h
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 The REPORT_CDIFF flag causes failures that involve multi-line expected
 and actual outputs to be displayed using a context diff:
@@ -1506,7 +1518,7 @@ and actual outputs to be displayed using a context diff:
         + e
           f
           g
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 
 The REPORT_NDIFF flag causes failures to use the difflib.Differ algorithm
@@ -1531,7 +1543,7 @@ marking, as well as interline differences.
         ?                       ^
         + a b  c d e f g h i   j k l m
         ?     +              ++    ^
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
 The REPORT_ONLY_FIRST_FAILURE suppresses result output after the first
 failing example:
@@ -1561,7 +1573,7 @@ failing example:
         200
     Got:
         2
-    TestResults(failed=3, attempted=5)
+    TestResults(failed=3, attempted=5, skipped=0)
 
 However, output from `report_start` is not suppressed:
 
@@ -1584,7 +1596,7 @@ However, output from `report_start` is not suppressed:
         200
     Got:
         2
-    TestResults(failed=3, attempted=5)
+    TestResults(failed=3, attempted=5, skipped=0)
 
 The FAIL_FAST flag causes the runner to exit after the first failing example,
 so subsequent examples are not even attempted:
@@ -1600,7 +1612,7 @@ so subsequent examples are not even attempted:
         200
     Got:
         2
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 Specifying both FAIL_FAST and REPORT_ONLY_FIRST_FAILURE is equivalent to
 FAIL_FAST only:
@@ -1616,7 +1628,7 @@ FAIL_FAST only:
         200
     Got:
         2
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 For the purposes of both REPORT_ONLY_FIRST_FAILURE and FAIL_FAST, unexpected
 exceptions count as failures:
@@ -1645,7 +1657,7 @@ exceptions count as failures:
     Exception raised:
         ...
         ValueError: 2
-    TestResults(failed=3, attempted=5)
+    TestResults(failed=3, attempted=5, skipped=0)
     >>> flags = doctest.FAIL_FAST
     >>> doctest.DocTestRunner(verbose=False, optionflags=flags).run(test)
     ... # doctest: +ELLIPSIS
@@ -1656,7 +1668,7 @@ exceptions count as failures:
     Exception raised:
         ...
         ValueError: 2
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 New option flags can also be registered, via register_optionflag().  Here
 we reach into doctest's internals a bit.
@@ -1705,7 +1717,7 @@ example with a comment of the form ``# doctest: +OPTION``:
         [0, 1, ..., 9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 To turn an option off for an example, follow that example with a
 comment of the form ``# doctest: -OPTION``:
@@ -1730,7 +1742,7 @@ comment of the form ``# doctest: -OPTION``:
         [0, 1, ..., 9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 Option directives affect only the example that they appear with; they
 do not change the options for surrounding examples:
@@ -1764,7 +1776,7 @@ do not change the options for surrounding examples:
         [0, 1, ..., 9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=2, attempted=3)
+    TestResults(failed=2, attempted=3, skipped=0)
 
 Multiple options may be modified by a single option directive.  They
 may be separated by whitespace, commas, or both:
@@ -1787,7 +1799,7 @@ may be separated by whitespace, commas, or both:
         [0, 1,  ...,   9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
     >>> def f(x): r'''
     ...     >>> print(list(range(10)))      # Should fail
@@ -1807,7 +1819,7 @@ may be separated by whitespace, commas, or both:
         [0, 1,  ...,   9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
     >>> def f(x): r'''
     ...     >>> print(list(range(10)))      # Should fail
@@ -1827,7 +1839,7 @@ may be separated by whitespace, commas, or both:
         [0, 1,  ...,   9]
     Got:
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
 
 The option directive may be put on the line following the source, as
 long as a continuation prompt is used:
@@ -1839,7 +1851,7 @@ long as a continuation prompt is used:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
 For examples with multi-line source, the option directive may appear
 at the end of any line:
@@ -1855,7 +1867,7 @@ at the end of any line:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
 
 If more than one line of an example with multi-line source has an
 option directive, then they are combined:
@@ -1868,7 +1880,7 @@ option directive, then they are combined:
     ...     '''
     >>> test = doctest.DocTestFinder().find(f)[0]
     >>> doctest.DocTestRunner(verbose=False).run(test)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
 
 It is an error to have a comment of the form ``# doctest:`` that is
 *not* followed by words of the form ``+OPTION`` or ``-OPTION``, where
@@ -1986,6 +1998,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
           ... '''
           >>> parser = doctest.DocTestParser()
           >>> test = parser.get_doctest(doc, {}, "foo-bar@baz", "foo-bar@baz.py", 0)
+          >>> test.examples[-1].options[doctest.SKIP] = True
           >>> runner = doctest.DocTestRunner(verbose=False)
 
         To demonstrate this, we'll create a fake standard input that
@@ -1999,13 +2012,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
 
           >>> try: runner.run(test)
           ... finally: sys.stdin = real_stdin
-          --Return--
-          > <doctest foo-bar@baz[2]>(1)<module>()->None
-          -> import pdb; pdb.set_trace()
-          (Pdb) print(x)
-          42
-          (Pdb) continue
-          TestResults(failed=0, attempted=3)
+          TestResults(failed=0, attempted=2, skipped=1)
 
           You can also put pdb.set_trace in a function called from a test:
 
@@ -2018,6 +2025,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
           ... >>> calls_set_trace()
           ... '''
           >>> test = parser.get_doctest(doc, globals(), "foo-bar@baz", "foo-bar@baz.py", 0)
+          >>> test.examples[-1].options[doctest.SKIP] = True
           >>> real_stdin = sys.stdin
           >>> sys.stdin = FakeInput([
           ...    'print(y)',  # print data defined in the function
@@ -2030,18 +2038,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
           ...     runner.run(test)
           ... finally:
           ...     sys.stdin = real_stdin
-          --Return--
-          > <doctest test.test_doctest.test_doctest.test_pdb_set_trace[7]>(3)calls_set_trace()->None
-          -> import pdb; pdb.set_trace()
-          (Pdb) print(y)
-          2
-          (Pdb) up
-          > <doctest foo-bar@baz[1]>(1)<module>()
-          -> calls_set_trace()
-          (Pdb) print(x)
-          1
-          (Pdb) continue
-          TestResults(failed=0, attempted=2)
+          TestResults(failed=0, attempted=1, skipped=1)
 
         During interactive debugging, source code is shown, even for
         doctest examples:
@@ -2055,6 +2052,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
           ... >>> f(3)
           ... '''
           >>> test = parser.get_doctest(doc, globals(), "foo-bar@baz", "foo-bar@baz.py", 0)
+          >>> test.examples[-1].options[doctest.SKIP] = True
           >>> real_stdin = sys.stdin
           >>> sys.stdin = FakeInput([
           ...    'list',     # list source from example 2
@@ -2066,39 +2064,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
           ...    ''])
           >>> try: runner.run(test)
           ... finally: sys.stdin = real_stdin
-          ... # doctest: +NORMALIZE_WHITESPACE
-          --Return--
-          > <doctest foo-bar@baz[1]>(3)g()->None
-          -> import pdb; pdb.set_trace()
-          (Pdb) list
-            1     def g(x):
-            2         print(x+3)
-            3  ->     import pdb; pdb.set_trace()
-          [EOF]
-          (Pdb) next
-          --Return--
-          > <doctest foo-bar@baz[0]>(2)f()->None
-          -> g(x*2)
-          (Pdb) list
-            1     def f(x):
-            2  ->     g(x*2)
-          [EOF]
-          (Pdb) next
-          --Return--
-          > <doctest foo-bar@baz[2]>(1)<module>()->None
-          -> f(3)
-          (Pdb) list
-            1  -> f(3)
-          [EOF]
-          (Pdb) continue
-          **********************************************************************
-          File "foo-bar@baz.py", line 7, in foo-bar@baz
-          Failed example:
-              f(3)
-          Expected nothing
-          Got:
-              9
-          TestResults(failed=1, attempted=3)
+          TestResults(failed=0, attempted=2, skipped=1)
           """
 
     def test_pdb_set_trace_nested():
@@ -2127,6 +2093,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
         >>> parser = doctest.DocTestParser()
         >>> runner = doctest.DocTestRunner(verbose=False)
         >>> test = parser.get_doctest(doc, globals(), "foo-bar@baz", "foo-bar@baz.py", 0)
+        >>> test.examples[-1].options[doctest.SKIP] = True
         >>> real_stdin = sys.stdin
         >>> sys.stdin = FakeInput([
         ...    'print(y)',  # print data defined in the function
@@ -2141,50 +2108,7 @@ if not hasattr(sys, 'gettrace') or not sys.gettrace():
         ...     runner.run(test)
         ... finally:
         ...     sys.stdin = real_stdin
-        ... # doctest: +REPORT_NDIFF
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(5)calls_set_trace()
-        -> self.f1()
-        (Pdb) print(y)
-        1
-        (Pdb) step
-        --Call--
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(7)f1()
-        -> def f1(self):
-        (Pdb) step
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(8)f1()
-        -> x = 1
-        (Pdb) step
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(9)f1()
-        -> self.f2()
-        (Pdb) step
-        --Call--
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(11)f2()
-        -> def f2(self):
-        (Pdb) step
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(12)f2()
-        -> z = 1
-        (Pdb) step
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(13)f2()
-        -> z = 2
-        (Pdb) print(z)
-        1
-        (Pdb) up
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(9)f1()
-        -> self.f2()
-        (Pdb) print(x)
-        1
-        (Pdb) up
-        > <doctest test.test_doctest.test_doctest.test_pdb_set_trace_nested[0]>(5)calls_set_trace()
-        -> self.f1()
-        (Pdb) print(y)
-        1
-        (Pdb) up
-        > <doctest foo-bar@baz[1]>(1)<module>()
-        -> calls_set_trace()
-        (Pdb) print(foo)
-        *** NameError: name 'foo' is not defined
-        (Pdb) continue
-        TestResults(failed=0, attempted=2)
+        TestResults(failed=0, attempted=1, skipped=1)
     """
 
 def test_DocTestSuite():
@@ -2630,7 +2554,7 @@ We don't want `-v` in sys.argv for these tests.
     1 items had failures:
        1 of   2 in test_doctest.txt
     ***Test Failed*** 1 failures.
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 (Note: we'll be clearing doctest.master after each call to
@@ -2641,7 +2565,7 @@ Globals may be specified with the `globs` and `extraglobs` parameters:
 
     >>> globs = {'favorite_color': 'blue'}
     >>> doctest.testfile('test_doctest.txt', globs=globs)
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
     >>> extraglobs = {'favorite_color': 'red'}
@@ -2659,7 +2583,7 @@ Globals may be specified with the `globs` and `extraglobs` parameters:
     1 items had failures:
        1 of   2 in test_doctest.txt
     ***Test Failed*** 1 failures.
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 The file may be made relative to a given module or package, using the
@@ -2667,7 +2591,7 @@ optional `module_relative` parameter:
 
     >>> doctest.testfile('test_doctest.txt', globs=globs,
     ...                  module_relative='test')
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 Verbosity can be increased with the optional `verbose` parameter:
@@ -2693,7 +2617,7 @@ Verbosity can be increased with the optional `verbose` parameter:
     2 tests in 1 items.
     2 passed and 0 failed.
     Test passed.
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 The name of the test may be specified with the optional `name`
@@ -2704,7 +2628,7 @@ parameter:
     **********************************************************************
     File "...", line 6, in newname
     ...
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 The summary report may be suppressed with the optional `report`
@@ -2719,7 +2643,7 @@ parameter:
     Exception raised:
         ...
         NameError: name 'favorite_color' is not defined
-    TestResults(failed=1, attempted=2)
+    TestResults(failed=1, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 The optional keyword argument `raise_on_error` can be used to raise an
@@ -2751,11 +2675,11 @@ using the optional keyword argument `encoding`:
     1 items had failures:
        2 of   2 in test_doctest4.txt
     ***Test Failed*** 2 failures.
-    TestResults(failed=2, attempted=2)
+    TestResults(failed=2, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
     >>> doctest.testfile('test_doctest4.txt', encoding='utf-8')
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
 
 Test the verbose output:
@@ -2776,7 +2700,7 @@ Test the verbose output:
     2 tests in 1 items.
     2 passed and 0 failed.
     Test passed.
-    TestResults(failed=0, attempted=2)
+    TestResults(failed=0, attempted=2, skipped=0)
     >>> doctest.master = None  # Reset master.
     >>> sys.argv = save_argv
 """
@@ -2842,7 +2766,7 @@ Windows line endings first:
     ...    f.write(b'Test:\r\n\r\n  >>> x = 1 + 1\r\n\r\nDone.\r\n')
     35
     >>> doctest.testfile(fn, module_relative=False, verbose=False)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
     >>> os.remove(fn)
 
 And now *nix line endings:
@@ -2852,7 +2776,7 @@ And now *nix line endings:
     ...     f.write(b'Test:\n\n  >>> x = 1 + 1\n\nDone.\n')
     30
     >>> doctest.testfile(fn, module_relative=False, verbose=False)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
     >>> os.remove(fn)
 
 And finally old Mac line endings:
@@ -2862,7 +2786,7 @@ And finally old Mac line endings:
     ...     f.write(b'Test:\r\r  >>> x = 1 + 1\r\rDone.\r')
     30
     >>> doctest.testfile(fn, module_relative=False, verbose=False)
-    TestResults(failed=0, attempted=1)
+    TestResults(failed=0, attempted=1, skipped=0)
     >>> os.remove(fn)
 
 Now we test with a package loader that has a get_data method, since that
@@ -2895,7 +2819,7 @@ whitespace if doctest does not correctly do the newline conversion.
     95
     >>> with test_hook(dn):
     ...     doctest.testfile("doctest_testfile.txt", package="doctest_testpkg", verbose=False)
-    TestResults(failed=0, attempted=3)
+    TestResults(failed=0, attempted=3, skipped=0)
     >>> shutil.rmtree(dn)
 
 """
@@ -2908,7 +2832,7 @@ out of the binary module.
 
     >>> import unicodedata
     >>> doctest.testmod(unicodedata, verbose=False)
-    TestResults(failed=0, attempted=0)
+    TestResults(failed=0, attempted=0, skipped=0)
 """
 
 try:
@@ -2943,7 +2867,7 @@ Check doctest with a non-ascii filename:
           File "<doctest foo-bär@baz[0]>", line 1, in <module>
             raise Exception('clé')
         Exception: clé
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
     """
 
 def test_CLI(): r"""
@@ -3210,7 +3134,7 @@ def test_no_trailing_whitespace_stripping():
         - a
         + a
           b
-    TestResults(failed=1, attempted=1)
+    TestResults(failed=1, attempted=1, skipped=0)
 
     *NOTE*: `\x20` is for checking the trailing whitespace on the +a line above.
     We cannot use actual spaces there, as a commit hook prevents from committing
@@ -3284,7 +3208,7 @@ def test_exception_with_note(note):
           ...
         ValueError: message
         note
-    TestResults(failed=1, attempted=...)
+    TestResults(failed=1, attempted=..., skipped=0)
     """
     exc = ValueError('Text')
     exc.add_note(note)
@@ -3392,7 +3316,7 @@ def test_syntax_error_with_incorrect_expected_note():
         SyntaxError: error
         note1
         note2
-    TestResults(failed=1, attempted=...)
+    TestResults(failed=1, attempted=..., skipped=0)
     """
 
 

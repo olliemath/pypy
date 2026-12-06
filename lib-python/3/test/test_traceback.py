@@ -2609,6 +2609,25 @@ class Unrepresentable:
         raise Exception("Unrepresentable")
 
 class TestTracebackException(unittest.TestCase):
+    def test_save_exc_type(self):
+        try:
+            raise ValueError("test")
+        except ValueError as exc:
+            summarized = traceback.TracebackException.from_exception(
+                exc, save_exc_type=False)
+        with self.assertWarns(DeprecationWarning):
+            self.assertIsNone(summarized.exc_type)
+        self.assertEqual(summarized.exc_type_str, "ValueError")
+        self.assertEqual(
+            list(summarized.format_exception_only()),
+            ["ValueError: test\n"])
+
+    def test_exception_group_show_group(self):
+        group = ExceptionGroup("group", [ValueError("child")])
+        summarized = traceback.TracebackException.from_exception(group)
+        output = "".join(summarized.format_exception_only(show_group=True))
+        self.assertIn("ExceptionGroup: group", output)
+        self.assertIn("ValueError: child", output)
 
     def test_smoke(self):
         try:

@@ -111,7 +111,7 @@ class Test(unittest.TestCase):
     def test_testmod(self):
         import doctest, sys
         EXPECTED = 19
-        f, t = doctest.testmod(sys.modules[__name__])
+        f, t, skipped = doctest.testmod(sys.modules[__name__])
         if f:
             self.fail("%d of %d doctests failed" % (f, t))
         if t != EXPECTED:

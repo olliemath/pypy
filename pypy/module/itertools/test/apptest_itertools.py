@@ -70,6 +70,10 @@ def test_batched():
     assert list(batched('ABCDEFG', 3)) == [
         ('A', 'B', 'C'), ('D', 'E', 'F'), ('G',)]
     assert list(batched('ABCDEF', 3)) == [('A', 'B', 'C'), ('D', 'E', 'F')]
+    assert list(batched('ABCDEF', 3, strict=True)) == [
+        ('A', 'B', 'C'), ('D', 'E', 'F')]
+    with pytest.raises(ValueError):
+        list(batched('ABCDEFG', 3, strict=True))
     assert list(batched('', 3)) == []
     # n as keyword
     assert list(batched('ABCD', n=2)) == [('A', 'B'), ('C', 'D')]

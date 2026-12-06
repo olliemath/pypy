@@ -116,6 +116,25 @@ class BasicTest(BaseTest):
         self.run_with_capture(venv.create, self.env_dir)
         self._check_output_of_default_create()
 
+    def test_scm_ignore_files(self):
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(with_pip=False)
+        builder.create(self.env_dir)
+        self.assertEqual(
+            self.get_text_file_contents(".gitignore"),
+            "# Created by venv; see "
+            "https://docs.python.org/3/library/venv.html\n*\n")
+
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(
+            with_pip=False, scm_ignore_files=frozenset())
+        builder.create(self.env_dir)
+        self.assertFalse(os.path.exists(self.get_env_file(".gitignore")))
+
+    def test_invalid_scm_ignore_files(self):
+        with self.assertRaises(ValueError):
+            venv.EnvBuilder(scm_ignore_files=frozenset({"svn"}))
+
     def test_defaults_with_pathlike(self):
         """
         Test the create function with default arguments and a path-like path.

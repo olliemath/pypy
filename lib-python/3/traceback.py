@@ -797,7 +797,8 @@ class TracebackException:
 
     def __init__(self, exc_type, exc_value, exc_traceback, *, limit=None,
             lookup_lines=True, capture_locals=False, compact=False,
-            max_group_width=15, max_group_depth=10, _seen=None):
+            max_group_width=15, max_group_depth=10, _seen=None,
+            save_exc_type=True):
         # NB: we need to accept exc_traceback, exc_value, exc_traceback to
         # permit backwards compat with the existing API, otherwise we
         # need stub thunk objects just to glue it together.
@@ -815,7 +816,8 @@ class TracebackException:
             _walk_tb_with_full_positions(exc_traceback), 
             limit=limit, lookup_lines=lookup_lines,
             capture_locals=capture_locals)
-        self.exc_type = exc_type
+        self._exc_type = exc_type if save_exc_type else None
+        self.exc_type_str = self._exception_type_str(exc_type)
         # Capture now to permit freeing resources: only complication is in the
         # unofficial API _format_final_exc_line
         self._str = _safe_string(exc_value, 'exception')
@@ -877,7 +879,7 @@ class TracebackException:
                         capture_locals=capture_locals,
                         max_group_width=max_group_width,
                         max_group_depth=max_group_depth,
-                        _seen=_seen)
+                        _seen=_seen, save_exc_type=save_exc_type)
                 else:
                     cause = None
 
@@ -898,7 +900,7 @@ class TracebackException:
                         capture_locals=capture_locals,
                         max_group_width=max_group_width,
                         max_group_depth=max_group_depth,
-                        _seen=_seen)
+                        _seen=_seen, save_exc_type=save_exc_type)
                 else:
                     context = None
 
@@ -914,7 +916,7 @@ class TracebackException:
                             capture_locals=capture_locals,
                             max_group_width=max_group_width,
                             max_group_depth=max_group_depth,
-                            _seen=_seen)
+                            _seen=_seen, save_exc_type=save_exc_type)
                         exceptions.append(texc)
                 else:
                     exceptions = None
@@ -947,7 +949,24 @@ class TracebackException:
     def __str__(self):
         return self._str
 
-    def format_exception_only(self):
+    @staticmethod
+    def _exception_type_str(exc_type):
+        if exc_type is None:
+            return None
+        qualname = exc_type.__qualname__
+        module = exc_type.__module__
+        if module not in ("__main__", "builtins"):
+            return f"{module}.{qualname}"
+        return qualname
+
+    @property
+    def exc_type(self):
+        import warnings
+        warnings._deprecated(
+            "TracebackException.exc_type", remove=(3, 16))
+        return self._exc_type
+
+    def format_exception_only(self, *, show_group=False):
         """Format the exception part of the traceback.
 
         The return value is a generator of strings, each ending in a newline.
@@ -960,18 +979,23 @@ class TracebackException:
         Following the message, generator also yields
         all the exception's ``__notes__``.
         """
-        if self.exc_type is None:
-            yield _format_final_exc_line(None, self._str, colorize=getattr(self, "_colorize", False))
+        if self._exc_type is None:
+            yield _format_final_exc_line(
+                self.exc_type_str, self._str,
+                colorize=getattr(self, "_colorize", False))
+            if show_group and self.exceptions:
+                for exception in self.exceptions:
+                    yield from exception.format(chain=True)
             return
 
-        stype = self.exc_type.__qualname__
-        smod = self.exc_type.__module__
+        stype = self._exc_type.__qualname__
+        smod = self._exc_type.__module__
         if smod not in ("__main__", "builtins"):
             if not isinstance(smod, str):
                 smod = "<unknown>"
             stype = smod + '.' + stype
 
-        if not issubclass(self.exc_type, SyntaxError):
+        if not issubclass(self._exc_type, SyntaxError):
             yield _format_final_exc_line(stype, self._str, colorize=getattr(self, "_colorize", False))
         else:
             yield from self._format_syntax_error(stype)
@@ -985,6 +1009,9 @@ class TracebackException:
                 yield from [l + '\n' for l in note.split('\n')]
         elif self.__notes__ is not None:
             yield "{}\n".format(_safe_string(self.__notes__, '__notes__', func=repr))
+        if show_group and self.exceptions:
+            for exception in self.exceptions:
+                yield from exception.format(chain=True)
 
     def _format_syntax_error(self, stype):
         """Format SyntaxError exceptions (internal helper)."""

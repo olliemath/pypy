@@ -1876,10 +1876,11 @@ Return an iterator of overlapping pairs taken from the input iterator.
 
 
 class W_Batched(W_Root):
-    def __init__(self, space, w_iterable, batch):
+    def __init__(self, space, w_iterable, batch, strict):
         self.space = space
         self.w_iterator = space.iter(w_iterable)
         self.batch = batch
+        self.strict = strict
 
     def iter_w(self):
         return self
@@ -1903,14 +1904,17 @@ class W_Batched(W_Root):
             items_w.append(w_item)
         if not items_w:
             raise OperationError(space.w_StopIteration, space.w_None)
+        if self.strict and len(items_w) != self.batch:
+            raise oefmt(space.w_ValueError,
+                        "batched(): incomplete batch")
         return space.newtuple(items_w)
 
-@unwrap_spec(n=int)
-def W_Batched__new__(space, w_subtype, w_iterable, n):
+@unwrap_spec(n=int, strict=bool)
+def W_Batched__new__(space, w_subtype, w_iterable, n, strict=False):
     if n < 1:
         raise oefmt(space.w_ValueError, "n must be at least one")
     r = space.allocate_instance(W_Batched, w_subtype)
-    r.__init__(space, w_iterable, n)
+    r.__init__(space, w_iterable, n, strict)
     return r
 
 W_Batched.typedef = TypeDef("itertools.batched",

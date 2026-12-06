@@ -155,10 +155,18 @@ __all__ = ("NoSectionError", "DuplicateOptionError", "DuplicateSectionError",
            "ConfigParser", "RawConfigParser",
            "Interpolation", "BasicInterpolation",  "ExtendedInterpolation",
            "SectionProxy", "ConverterMapping",
-           "DEFAULTSECT", "MAX_INTERPOLATION_DEPTH")
+           "DEFAULTSECT", "MAX_INTERPOLATION_DEPTH", "UNNAMED_SECTION")
 
 _default_dict = dict
 DEFAULTSECT = "DEFAULT"
+
+
+class _UnnamedSection:
+    def __repr__(self):
+        return "UNNAMED_SECTION"
+
+
+UNNAMED_SECTION = _UnnamedSection()
 
 MAX_INTERPOLATION_DEPTH = 10
 
@@ -542,7 +550,8 @@ class RawConfigParser(MutableMapping):
                  comment_prefixes=('#', ';'), inline_comment_prefixes=None,
                  strict=True, empty_lines_in_values=True,
                  default_section=DEFAULTSECT,
-                 interpolation=_UNSET, converters=_UNSET):
+                 interpolation=_UNSET, converters=_UNSET,
+                 allow_unnamed_section=False):
 
         self._dict = dict_type
         self._sections = self._dict()
@@ -565,6 +574,10 @@ class RawConfigParser(MutableMapping):
         self._inline_comment_prefixes = tuple(inline_comment_prefixes or ())
         self._strict = strict
         self._allow_no_value = allow_no_value
+        self._allow_unnamed_section = allow_unnamed_section
+        if allow_unnamed_section:
+            self._proxies[UNNAMED_SECTION] = SectionProxy(
+                self, UNNAMED_SECTION)
         self._empty_lines_in_values = empty_lines_in_values
         self.default_section=default_section
         self._interpolation = interpolation
@@ -598,6 +611,9 @@ class RawConfigParser(MutableMapping):
         """
         if section == self.default_section:
             raise ValueError('Invalid section name: %r' % section)
+        if section is UNNAMED_SECTION:
+            if not self._allow_unnamed_section:
+                raise ValueError("unnamed sections are not enabled")
 
         if section in self._sections:
             raise DuplicateSectionError(section)
@@ -682,7 +698,8 @@ class RawConfigParser(MutableMapping):
         """
         elements_added = set()
         for section, keys in dictionary.items():
-            section = str(section)
+            if section is not UNNAMED_SECTION:
+                section = str(section)
             try:
                 self.add_section(section)
             except (DuplicateSectionError, ValueError):
@@ -830,7 +847,10 @@ class RawConfigParser(MutableMapping):
             value = self._interpolation.before_set(self, section, option,
                                                    value)
         if not section or section == self.default_section:
-            sectdict = self._defaults
+            if section is None and self._allow_unnamed_section:
+                sectdict = self._sections[UNNAMED_SECTION]
+            else:
+                sectdict = self._defaults
         else:
             try:
                 sectdict = self._sections[section]
@@ -854,13 +874,18 @@ class RawConfigParser(MutableMapping):
         if self._defaults:
             self._write_section(fp, self.default_section,
                                     self._defaults.items(), d)
+        unnamed = self._sections.get(UNNAMED_SECTION)
+        if unnamed is not None:
+            self._write_section(fp, UNNAMED_SECTION, unnamed.items(), d)
         for section in self._sections:
-            self._write_section(fp, section,
-                                self._sections[section].items(), d)
+            if section is not UNNAMED_SECTION:
+                self._write_section(fp, section,
+                                    self._sections[section].items(), d)
 
     def _write_section(self, fp, section_name, section_items, delimiter):
         """Write a single section to the specified `fp`."""
-        fp.write("[{}]\n".format(section_name))
+        if section_name is not UNNAMED_SECTION:
+            fp.write("[{}]\n".format(section_name))
         for key, value in section_items:
             value = self._interpolation.before_write(self, section_name, key,
                                                      value)
@@ -897,9 +922,10 @@ class RawConfigParser(MutableMapping):
         return existed
 
     def __getitem__(self, key):
-        if key != self.default_section and not self.has_section(key):
+        proxy_key = key
+        if proxy_key != self.default_section and not self.has_section(key):
             raise KeyError(key)
-        return self._proxies[key]
+        return self._proxies[proxy_key]
 
     def __setitem__(self, key, value):
         # To conform with the mapping protocol, overwrites existing values in
@@ -1021,7 +1047,35 @@ class RawConfigParser(MutableMapping):
                         optname = None
                     # no section header in the file?
                     elif cursect is None:
-                        raise MissingSectionHeaderError(fpname, lineno, line)
+                        if not self._allow_unnamed_section:
+                            raise MissingSectionHeaderError(
+                                fpname, lineno, line)
+                        sectname = UNNAMED_SECTION
+                        if UNNAMED_SECTION not in self._sections:
+                            self._sections[UNNAMED_SECTION] = self._dict()
+                            elements_added.add(UNNAMED_SECTION)
+                        cursect = self._sections[UNNAMED_SECTION]
+                        optname = None
+                        # Fall through to parse this line as an option.
+                        mo = self._optcre.match(value)
+                        if mo:
+                            optname, vi, optval = mo.group(
+                                'option', 'vi', 'value')
+                            if not optname:
+                                e = self._handle_error(
+                                    e, fpname, lineno, line)
+                            optname = self.optionxform(optname.rstrip())
+                            if (self._strict and
+                                (sectname, optname) in elements_added):
+                                raise DuplicateOptionError(
+                                    sectname, optname, fpname, lineno)
+                            elements_added.add((sectname, optname))
+                            if optval is not None:
+                                cursect[optname] = [optval.strip()]
+                            else:
+                                cursect[optname] = None
+                        else:
+                            e = self._handle_error(e, fpname, lineno, line)
                     # an option line?
                     else:
                         mo = self._optcre.match(value)
@@ -1147,7 +1201,8 @@ class ConfigParser(RawConfigParser):
         """Create a new section in the configuration.  Extends
         RawConfigParser.add_section by validating if the section name is
         a string."""
-        self._validate_value_types(section=section)
+        if section is not UNNAMED_SECTION:
+            self._validate_value_types(section=section)
         super().add_section(section)
 
     def _read_defaults(self, defaults):
