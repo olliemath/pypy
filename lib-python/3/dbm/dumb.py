@@ -92,6 +92,7 @@ class _Database(collections.abc.MutableMapping):
     # Read directory file into the in-memory index dict.
     def _update(self, flag):
         self._modified = False
+        self._new_dir = False
         self._index = {}
         try:
             f = _io.open(self._dirfile, 'r', encoding="Latin-1")
@@ -99,6 +100,7 @@ class _Database(collections.abc.MutableMapping):
             if flag not in ('c', 'n'):
                 raise
             self._modified = True
+            self._new_dir = True
             with self._io.open(self._dirfile, 'w',
                                encoding="Latin-1") as f:
                 self._chmod(self._dirfile)
@@ -125,10 +127,11 @@ class _Database(collections.abc.MutableMapping):
         except OSError:
             pass
 
-        try:
-            self._os.rename(self._dirfile, self._bakfile)
-        except OSError:
-            pass
+        if not self._new_dir:
+            try:
+                self._os.rename(self._dirfile, self._bakfile)
+            except OSError:
+                pass
 
         with self._io.open(self._dirfile, 'w', encoding="Latin-1") as f:
             self._chmod(self._dirfile)
@@ -138,6 +141,7 @@ class _Database(collections.abc.MutableMapping):
                 entry = "%r, %r\n" % (key.decode('Latin-1'), pos_and_siz_pair)
                 f.write(entry)
         self._modified = False
+        self._new_dir = False
 
     sync = _commit
 

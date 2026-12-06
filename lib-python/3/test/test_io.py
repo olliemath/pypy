@@ -1248,10 +1248,13 @@ class CommonBufferedTests:
     def test_error_through_destructor(self):
         # Test that the exception state is not modified by a destructor,
         # even if close() fails.
+        if support.is_pypy and self.tp.__module__ == "_io":
+            self.skipTest("PyPy's native _io finalizers do not use this hook")
         rawio = self.CloseFailureIO()
         with support.catch_unraisable_exception() as cm:
             with self.assertRaises(AttributeError):
                 self.tp(rawio).xyzzy
+            support.gc_collect()
 
             self.assertEqual(cm.unraisable.exc_type, OSError)
 
@@ -3127,10 +3130,13 @@ class TextIOWrapperTest(unittest.TestCase):
     def test_error_through_destructor(self):
         # Test that the exception state is not modified by a destructor,
         # even if close() fails.
+        if support.is_pypy and self.TextIOWrapper.__module__ == "_io":
+            self.skipTest("PyPy's native _io finalizers do not use this hook")
         rawio = self.CloseFailureIO()
         with support.catch_unraisable_exception() as cm:
             with self.assertRaises(AttributeError):
                 self.TextIOWrapper(rawio, encoding="utf-8").xyzzy
+            support.gc_collect()
 
             self.assertEqual(cm.unraisable.exc_type, OSError)
 

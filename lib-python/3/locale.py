@@ -25,7 +25,7 @@ import functools
 # Yuck:  LC_MESSAGES is non-standard:  can't tell whether it exists before
 # trying the import.  So __all__ is also fiddled at the end of the file.
 __all__ = ["getlocale", "getdefaultlocale", "getpreferredencoding", "Error",
-           "setlocale", "resetlocale", "localeconv", "strcoll", "strxfrm",
+           "setlocale", "localeconv", "strcoll", "strxfrm",
            "str", "atof", "atoi", "format_string", "currency",
            "normalize", "LC_CTYPE", "LC_COLLATE", "LC_TIME", "LC_MONETARY",
            "LC_NUMERIC", "LC_ALL", "CHAR_MAX", "getencoding"]
@@ -1712,9 +1712,9 @@ def _print_locale():
         print()
 
     print()
-    print('Locale settings after calling resetlocale():')
+    print('Locale settings after calling setlocale(LC_ALL, ""):')
     print('-'*72)
-    resetlocale()
+    setlocale(LC_ALL, "")
     for name,category in categories.items():
         print(name, '...')
         lang, enc = getlocale(category)

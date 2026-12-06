@@ -270,6 +270,8 @@ class EnvBuilder:
                     # point back to the original file since the exe needs
                     # libpypy* and perhaps other 'portable' shared objects
                     final = os.path.realpath(src)
+                    if os.path.lexists(dst):
+                        os.unlink(dst)
                     os.symlink(final, dst)
                 else:
                     shutil.copyfile(src, dst)

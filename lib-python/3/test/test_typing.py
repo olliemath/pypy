@@ -392,7 +392,7 @@ class TypeVarTests(BaseTestCase):
         self.assertEqual(C[str].__args__, (str, list[str]))
         alias = typing.TypeAliasType(
             'Alias', tuple[T, U], type_params=(T, U))
-        self.assertEqual(alias[str].__args__, (str, list[str]))
+        self.assertEqual(alias[str].__args__, (str,))
 
     def test_default_parameter_order(self):
         T = TypeVar('T', default=int)

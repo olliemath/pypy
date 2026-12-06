@@ -518,7 +518,10 @@ class TypeAliasType(_Immutable, _PickleUsingNameMixin):
             return ()
         result = []
         for param in self._type_params:
-            result.append(param)
+            if isinstance(param, TypeVarTuple):
+                result.extend(param)
+            else:
+                result.append(param)
         return tuple(result)
 
     @property
@@ -538,11 +541,6 @@ class TypeAliasType(_Immutable, _PickleUsingNameMixin):
         """Support generic type alias subscripting: Alias[T]."""
         if not self._type_params:
             raise TypeError("Only generic type aliases are subscriptable")
-        if not isinstance(parameters, tuple):
-            parameters = (parameters,)
-        from typing import _prepare_generic_parameters
-        parameters = _prepare_generic_parameters(
-            self, self._type_params, parameters)
         import types
         return types.GenericAlias(self, parameters)
 

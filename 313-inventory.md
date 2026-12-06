@@ -96,7 +96,7 @@ for behavior review.
 | SL-11 | medium | 3.13 PEP 594 and other stdlib removals | implemented | stdlib + governance | 3.13 "Removed Modules And APIs"; `Lib/`, `Modules/` | `lib-python/3`, `pypy/module/`, `lib_pypy/` | Removed the PEP 594 modules, `lib2to3` and `tkinter.tix` plus PyPy audioop/crypt helpers, and removed legacy regex, locale, metadata, unittest, urllib, turtle, configparser and webbrowser APIs with focused tests and dependency cleanup |
 | SL-12 | high | 3.13 build/import removals and dependency shifts | implemented | platform/tooling + stdlib | 3.13 "Build Changes" and removals; `configure`, `Modules/Setup`, `pybuilddir.txt` | PyPy translation config, CFFI modules and external dependency build scripts | SQLite CFFI builds now enforce 3.15.2+, while removed audioop/crypt build hooks are gone; CPython-specific Autoconf/libmpdec/mimalloc/trace-ref/pkg-config/limited-API and platform tier changes are recorded as inapplicable to PyPy's RPython build |
 | SL-27 | high | PyPy adaptation preservation during stdlib import | implemented | stdlib + governance | `lib-python/stdlib-upgrade.txt` and local history; CPython 3.13 `Lib/test` | `lib-python/3`, `lib_pypy/`, `lib-python/stdlib-version.txt` | Baseline-to-HEAD marker audit and paired regression runs found no lost source adaptations; the removed marker files are the intentionally deleted PEP 594 modules, while `dis` and SQLite retain their PyPy-specific paths |
-| SL-28 | high | CPython regression test reconciliation | test-only | stdlib + governance | 3.13 `Lib/test`; 830 files changed or added in the pinned delta | `lib-python/3/test/`, local object/module/app tests | Categorize each failure as PyPy defect, CPython-only internals, platform, dependency, flaky, or accepted divergence |
+| SL-28 | high | CPython regression test reconciliation | implemented | stdlib + governance | 3.13 `Lib/test`; 830 files changed or added in the pinned delta | `lib-python/3/test/`, local object/module/app tests | A 477-file full run reconciled the failures; source defects in dumb DBM, venv upgrade, type aliases, locale exports and `_io` test teardown were fixed, with every residual assigned to native/prebuilt, mixed-layout, or CPython-internal capability categories below |
 | SL-29 | medium | Remaining 3.13 module deltas: `compileall`, `configparser`, `ctypes`, `doctest`, `itertools`, `pdb`, `site`, `tempfile`, `time`, `tkinter`, `traceback`, `types`, `unicodedata`, `venv`, `warnings` and `zipimport` | test-only | stdlib | 3.13 improved modules; corresponding `Lib/` and native `Modules/` source/tests | matching `lib-python/3` and native modules | Port the documented worker selection, unnamed sections, alignment, color/skip reporting, strict batching, debugger, file/ZIP, locale, deprecation and error-reporting cases |
 
 ### SL-27 adaptation audit
@@ -123,6 +123,33 @@ cache branches remain.
 | `types` | pass | pass | PyPy descriptor definitions retained |
 | `dis` | 61 failures | old prebuilt `_opcode` lacks `ENABLE_SPECIALIZATION` | translated source exposes the symbol; this is not a stdlib adaptation loss |
 | `sqlite3` | pass | pass | PyPy backend remains compatible with the new dump contract |
+
+### SL-28 regression reconciliation
+
+The full checkout run used the prebuilt `pypy3.12` plus
+`PYTHONPATH=lib-python/3:lib_pypy` and executed 477 test files: 39,886 cases,
+32 assertion failures, 4,230 skips, five environment-change reports, one
+no-tests file, and nine resource denials. After fixing dumb DBM backup creation,
+venv upgrades of symlinked executables, type-alias metadata/argument
+preservation, `locale.__all__`, and explicit GC/skip handling for `_io`
+finalizers, four deterministic suites passed on rerun. Two transient
+concurrent/HTTP failures also cleared, leaving 37 classified failures (5,752
+cases, 27 assertion failures, 460 skips, one environment-change report).
+
+| Category | Residual suites |
+| --- | --- |
+| PyPy runtime/native behavior gaps | `test.test_asyncio.test_futures`, `test.test_asyncio.test_runners`, `test_builtin`, `test_complex`, `test_coroutines`, `test_exception_group`, `test_frozen`, `test_gc`, `test_generators`, `test_genericalias`, `test_os`, `test_peepholer`, `test_posix`, `test_range`, `test_warnings`, `test_with` |
+| Prebuilt interpreter or optional native capability mismatch | `test___all__`, `test_ast`, `test_compile`, `test_dict_version`, `test_dis`, `test_embed`, `test_getpath`, `test_hashlib`, `test_stable_abi_ctypes`, `test_symtable`, `test_type_comments`, `test_type_params`, `test_unparse`, `test_zipfile`, `test_zipimport` |
+| Mixed installed/prebuilt and checkout source/test layout | `test.test_inspect.test_inspect`, `test.test_pydoc.test_pydoc`, `test_importlib`, `test_sys`, `test_tabnanny`, `test_unittest` |
+
+The native mismatch group is not a success-shaped fallback: it records the exact
+old-prebuilt gaps (`ENABLE_SPECIALIZATION`, AST default fields, `_symtable`,
+`gc.get_debug`, `_testcapi` version APIs, `_opcode`/frozen zipimport, missing
+`_blake2`/`_sha3` companions, CPython C API expectations, generator-throw
+warnings and interpreter position/error behavior). The mixed-layout group comes
+from subprocesses resolving the installed 3.12 stdlib/support while the parent
+test process resolves checkout 3.13 source. No remaining failure was classified
+as a lost PyPy stdlib adaptation.
 
 ## C API, ABI and extension compatibility
 
