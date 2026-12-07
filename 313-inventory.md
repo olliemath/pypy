@@ -151,6 +151,22 @@ from subprocesses resolving the installed 3.12 stdlib/support while the parent
 test process resolves checkout 3.13 source. No remaining failure was classified
 as a lost PyPy stdlib adaptation.
 
+### PT-01 environment and command-line audit
+
+`PYTHON_CPU_COUNT` and `-X cpu_count=N` override both `os.cpu_count()` and
+`os.process_cpu_count()`; `-X` takes precedence and `-I` ignores the environment.
+`PYTHON_HISTORY` changes the PyREPL/readline history path, `PYTHON_BASIC_REPL`
+disables PyREPL, and `PYTHON_COLORS`, `NO_COLOR`, and `FORCE_COLOR` control
+terminal colorization.
+
+PyPy parses `-X frozen_modules=...` and `-X perf_jit` into `sys._xoptions`, as it
+does other implementation-specific options, but neither changes runtime
+behavior. CPython's frozen-loader switch and frame-pointer-free perf support are
+tied to CPython's bootstrap importer and JIT implementation; they are not a
+portable PyPy compatibility contract. PyPy likewise does not consume
+`PYTHON_FROZEN_MODULES` or `PYTHON_PERF_JIT_SUPPORT`. These should be described
+as accepted CPython-specific divergences rather than release promises.
+
 ### SL-29 remaining-module audit
 
 | Module | 3.13 implementation |
@@ -193,7 +209,7 @@ tests but require a translated 3.13 interpreter for end-to-end execution.
 
 | ID | Complexity | Origin / workstream | Status | Owner | CPython reference | Expected PyPy locations | Test plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| PT-01 | medium | 3.13 environment/CLI additions: frozen modules, perf JIT, history, CPU count | test-only | platform/tooling | 3.13 "Other Language Changes"; `Modules/main.c`, Python configuration | entry point/configuration, `sys.flags`, environment handling | Differential option precedence, accepted values, help and observable flags; mark CPython perf implementation details |
+| PT-01 | medium | 3.13 environment/CLI additions: frozen modules, perf JIT, history, CPU count | implemented | platform/tooling | 3.13 "Other Language Changes"; `Modules/main.c`, Python configuration | entry point/configuration, `sys.flags`, environment handling | CPU-count overrides, configurable history, basic-REPL selection and color controls are supported; frozen-loader and perf-JIT switches are accepted `-X` names but intentional CPython-specific divergences |
 | PT-05 | low | CPython 3.13 mobile and WebAssembly platform tier changes | CPython-specific/not applicable | platform/tooling | 3.13 PEP 730/738 and 3.13 build changes | no automatic platform promise; existing PyPy platform matrix | Record unsupported/maintainer-dependent platforms rather than adopting CPython platform tiers |
 | PT-06 | low | CPython 3.13 build flags and release tooling changes | CPython-specific/not applicable | platform/tooling | 3.13 "Build Changes"; CPython `configure.ac`, release tooling | only dependencies that are shared by PyPy extensions/CFFI | Audit extension/native module requirements; do not copy CPython configure or release policy |
 | PT-07 | high | CPython-specific `_testcapi` internals and layout assumptions | test-only | C-API | 3.13 `Modules/_testcapimodule.c`, `Lib/test/test_capi/` | `lib_pypy/_testcapi*`, `extra_tests/`, CPython suite import | Make it compile, then annotate CPython-object-model assumptions instead of weakening behavior assertions |
