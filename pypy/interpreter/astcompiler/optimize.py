@@ -215,8 +215,10 @@ class OptimizingVisitor(ast.ASTVisitor):
             elif (binop.op == ast.Mod and
                   self.space.isinstance_w(left, self.space.w_unicode) and
                   isinstance(binop.right, ast.Tuple)):
+                right = binop.right
+                assert isinstance(right, ast.Tuple)
                 formatted = self._optimize_format(
-                    binop, self.space.text_w(left), binop.right.elts)
+                    binop, self.space.text_w(left), right.elts)
                 if formatted is not None:
                     return formatted
         return binop
@@ -240,7 +242,17 @@ class OptimizingVisitor(ast.ASTVisitor):
                 else:
                     break
             if position > literal_start:
-                literal = fmt[literal_start:position].replace('%%', '%')
+                assert literal_start >= 0 and position >= literal_start
+                literal_parts = []
+                literal_position = literal_start
+                while literal_position < position:
+                    literal_parts.append(fmt[literal_position])
+                    if (fmt[literal_position] == '%' and
+                            literal_position + 1 < position and
+                            fmt[literal_position + 1] == '%'):
+                        literal_position += 1
+                    literal_position += 1
+                literal = ''.join(literal_parts)
                 values.append(ast.Constant(
                     self.space.newtext(literal), None,
                     -1, -1, -1, -1))
@@ -250,13 +262,15 @@ class OptimizingVisitor(ast.ASTVisitor):
                 return None
             position += 1
             parsed = self._parse_format_spec(fmt, position)
-            if parsed is None:
+            if parsed[0] < 0:
                 return None
             conversion, format_spec, position = parsed
-            if format_spec is not None:
+            if format_spec:
                 format_spec = ast.Constant(
                     self.space.newtext(format_spec), None,
                     -1, -1, -1, -1)
+            else:
+                format_spec = None
             argument = args[argument_index]
             argument_index += 1
             values.append(ast.FormattedValue(
@@ -277,40 +291,41 @@ class OptimizingVisitor(ast.ASTVisitor):
                 left_align = True
             position += 1
 
-        width = None
+        width = -1
         start = position
         while position < len(fmt) and fmt[position].isdigit():
             position += 1
         if position > start:
             if position - start >= 3:
-                return None
+                return -1, '', -1
+            assert start >= 0 and position >= start
             width = int(fmt[start:position])
 
-        precision = None
+        precision = -1
         if position < len(fmt) and fmt[position] == '.':
             position += 1
             start = position
             while position < len(fmt) and fmt[position].isdigit():
                 position += 1
             if position - start >= 3:
-                return None
+                return -1, '', -1
+            assert start >= 0 and position >= start
             precision = int(fmt[start:position]) if position > start else 0
 
         if position >= len(fmt):
-            return None
+            return -1, '', -1
         conversion = fmt[position]
         position += 1
         if conversion not in 'sra':
-            return None
+            return -1, '', -1
 
-        format_spec = None
-        if width is not None or precision is not None:
-            format_spec = ''
-            if not left_align and width is not None and width > 0:
+        format_spec = ''
+        if width >= 0 or precision >= 0:
+            if not left_align and width > 0:
                 format_spec += '>'
-            if width is not None:
+            if width >= 0:
                 format_spec += str(width)
-            if precision is not None:
+            if precision >= 0:
                 format_spec += '.%d' % precision
         return ord(conversion), format_spec, position
 

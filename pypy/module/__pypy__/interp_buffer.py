@@ -107,7 +107,7 @@ def newmemoryview(space, w_obj, itemsize, format, w_shape=None, w_strides=None):
             if strides[i] * shape[i] > nbytes:
                 raise oefmt(space.w_ValueError,
                       "shape %s and strides %s exceed object size %d",
-                      shape, strides, nbytes)
+                      str(shape), str(strides), nbytes)
     view = space.buffer_w(w_obj, 0)
     # Pass w_obj (the input, e.g. a memoryview) as the owning object, not
     # view.w_obj (the underlying bytearray): this keeps the input, and with

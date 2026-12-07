@@ -2846,10 +2846,11 @@ def _test():
             sys.path.insert(0, dirname)
             m = __import__(filename[:-3])
             del sys.path[0]
-            failures, _ = testmod(m, verbose=verbose, optionflags=options)
+            failures, _, _ = testmod(m, verbose=verbose, optionflags=options)
         else:
-            failures, _ = testfile(filename, module_relative=False,
-                                     verbose=verbose, optionflags=options)
+            failures, _, _ = testfile(
+                filename, module_relative=False,
+                verbose=verbose, optionflags=options)
         if failures:
             return 1
     return 0

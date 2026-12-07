@@ -1910,7 +1910,8 @@ class W_Batched(W_Root):
         return space.newtuple(items_w)
 
 @unwrap_spec(n=int, strict=bool)
-def W_Batched__new__(space, w_subtype, w_iterable, n, strict=False):
+def W_Batched__new__(space, w_subtype, w_iterable, n, __kwonly__,
+                     strict=False):
     if n < 1:
         raise oefmt(space.w_ValueError, "n must be at least one")
     r = space.allocate_instance(W_Batched, w_subtype)

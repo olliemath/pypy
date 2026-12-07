@@ -255,7 +255,6 @@ _HAVE_AT_FDCWD = getattr(rposix, 'AT_FDCWD', None) is not None
 DEFAULT_DIR_FD = rposix.AT_FDCWD if _HAVE_AT_FDCWD else -100
 DIR_FD_AVAILABLE = False
 
-@specialize.arg(2)
 def warn_if_fd_is_bool(space, w_value):
     if space.is_w(w_value, space.w_True) or space.is_w(w_value, space.w_False):
         space.warn(space.newtext("bool is used as a file descriptor"),

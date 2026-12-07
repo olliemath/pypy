@@ -151,7 +151,12 @@ def W_AST_init(space, w_self, __args__):
                     space.w_DeprecationWarning)
         space.setattr(w_self, w_field_arg, w_value)
 
-    if not any(remaining_fields):
+    remaining = False
+    for field_missing in remaining_fields:
+        if field_missing:
+            remaining = True
+            break
+    if not remaining:
         return
     w_field_types = space.findattr(w_self_type,
                                    space.newtext("_field_types"))

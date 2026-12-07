@@ -282,7 +282,7 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
                  qualname, static_attributes=None):
         self.scope = symbols.find_scope(tree)
         if isinstance(tree, ast.ClassDef):
-            self.static_attributes = set()
+            self.static_attributes = {}
         else:
             self.static_attributes = static_attributes
         assemble.PythonCodeMaker.__init__(self, space, name, lineno,
@@ -2397,9 +2397,12 @@ class PythonCodeGenerator(assemble.PythonCodeMaker):
     def visit_Attribute(self, attr):
         names = self.names
         ctx = attr.ctx
-        if (ctx == ast.Store and self.static_attributes is not None and
-                isinstance(attr.value, ast.Name) and attr.value.id == 'self'):
-            self.static_attributes.add(attr.attr)
+        value = attr.value
+        if isinstance(value, ast.Name):
+            assert isinstance(value, ast.Name)
+            if (ctx == ast.Store and self.static_attributes is not None and
+                    value.id == 'self'):
+                self.static_attributes[attr.attr] = None
         attr.value.walkabout(self)
         attr_col = attr.end_col_offset - len(attr.attr)
         self.update_position((attr.end_lineno, attr.end_lineno, attr_col, attr.end_col_offset))
@@ -3162,18 +3165,23 @@ class AbstractFunctionCodeGenerator(PythonCodeGenerator):
         names = []
         default_seen = False
         for type_param in type_params:
-            if default_seen and type_param.default_value is None:
+            if isinstance(type_param, ast.TypeVar):
+                default_value = type_param.default_value
+                name = type_param.name
+            elif isinstance(type_param, ast.ParamSpec):
+                default_value = type_param.default_value
+                name = type_param.name
+            else:
+                assert isinstance(type_param, ast.TypeVarTuple)
+                default_value = type_param.default_value
+                name = type_param.name
+            if default_seen and default_value is None:
                 self.error(
                     "non-default type parameter follows default type parameter",
                     type_param)
-            default_seen |= type_param.default_value is not None
+            default_seen |= default_value is not None
             type_param.walkabout(self)
-            assert (
-                isinstance(type_param, ast.TypeVar)
-                or isinstance(type_param, ast.ParamSpec)
-                or isinstance(type_param, ast.TypeVarTuple)
-            )
-            names.append(type_param.name)
+            names.append(name)
         return names
 
 
@@ -3323,6 +3331,7 @@ class TypeVarDefaultCodeGenerator(AnnotationScopeCodeGenerator):
     """Code generator for lazy evaluation of a type parameter default."""
 
     def _compile(self, type_param_node):
+        assert isinstance(type_param_node, symtable.TypeParamDefaultNode)
         type_param = type_param_node.node
         self.first_lineno = type_param.lineno
         self.add_const(self.space.w_None)
@@ -3507,9 +3516,17 @@ class ClassCodeGenerator(PythonCodeGenerator):
         # compile the body proper
         self._handle_body(cls.body)
 
+        static_attributes = list(self.static_attributes.keys())
+        for i in range(1, len(static_attributes)):
+            name = static_attributes[i]
+            j = i
+            while j > 0 and name < static_attributes[j - 1]:
+                static_attributes[j] = static_attributes[j - 1]
+                j -= 1
+            static_attributes[j] = name
         static_attributes_w = self.space.newtuple([
             self.space.newtext(name)
-            for name in sorted(self.static_attributes)
+            for name in static_attributes
         ])
         self.load_const(static_attributes_w)
         self.name_op("__static_attributes__", ast.Store, None)

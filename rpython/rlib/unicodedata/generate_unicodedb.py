@@ -233,6 +233,8 @@ def read_unicodedata(files):
         if not line:
             continue
         code, width = line.split(';')
+        code = code.strip()
+        width = width.strip()
         if '..' in code:
             first, last = map(lambda x:int(x,16), code.split('..'))
             for code in range(first, last + 1):
